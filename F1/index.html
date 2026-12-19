@@ -7,7 +7,7 @@
     <title>F1 发车反应测试</title>
     <link rel="stylesheet" href="../CSS/style.css">
 </head>
-<body class="test-page">
+<body data-sound-control="self">
 <a class="back-link" href="../index.html">← 返回主页</a>
 
 <header class="page-head">
@@ -16,14 +16,9 @@
 </header>
 
 <div class="test-area">
+    <img src="../img/f1logo.png" alt="F1" class="logo">
+
     <div class="stage stage-f1">
-        <div class="stage-top">
-            <div class="result-big text-gray" id="result">点击屏幕或按空格键开始</div>
-            <div class="timer" id="timer"></div>
-        </div>
-
-        <img src="../img/f1logo.png" alt="F1" class="logo">
-
         <div class="light-row" id="lightRow">
             <div class="f1-light"></div>
             <div class="f1-light"></div>
@@ -31,11 +26,12 @@
             <div class="f1-light"></div>
             <div class="f1-light"></div>
         </div>
+    </div>
 
-        <div class="stage-bottom">
-            <div class="flow-tip text-gray" id="flowTip">5 盏红灯依次亮起，熄灭瞬间发车</div>
-            <div class="progress" id="progress"></div>
-        </div>
+    <div class="hud">
+        <div class="result-big text-gray" id="result">点击屏幕或按空格键开始</div>
+        <div class="grade-line"><span class="grade" id="gradeBadge"></span></div>
+        <div class="timer" id="timer"></div>
     </div>
 
     <div class="mode-bar" id="modeBar" data-passive>
@@ -50,13 +46,13 @@
     </div>
 
     <div class="best-line" id="bestRecord">最快成绩：-- ms</div>
+    <div class="detail" id="f1History"></div>
 
     <details class="rule-card" open>
         <summary>测试规则</summary>
-        <div class="rule-body">
-            <strong>规则：</strong>5 盏红灯依次亮起 → 随机 0.5s - 3.0s 后发车信号出现 → 信号出现瞬间点击<br>
-            熄灭模式：红灯全部熄灭即为发车；绿灯模式：红灯全部变绿即为发车<br>
-            提前发车判罚 | 低于 100 ms 视为无效成绩 | 切出页面本次作废
+        <div class="rule-body" id="tip">
+            <strong>规则：</strong>5 盏红灯依次亮起 → 随机 0.6s - 3.0s 红灯熄灭 → 熄灭瞬间点击<br>
+            提前发车判罚（显示提前量） | 人类极限反应：≥ 100 ms
         </div>
     </details>
 </div>

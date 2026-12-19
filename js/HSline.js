@@ -1,7 +1,7 @@
 /* ============================================================
-   HSline.js — 头线定位测试（FPS 头线快速点击）
-   计时规则：以「小球真正绘制到屏幕」的那一帧为起点，
-             以玩家点中小球为终点，避免把渲染延迟算进成绩。
+   HSline.js — 头线定位测试 V2（FPS 头线快速点击）
+   V2：连击缩圈（目标球随命中次数缩小） / 出现间隔自适应收窄 /
+       空枪统计 / 帧级起点 + 事件时间戳 / 连击评级 / 用时柱状明细
    ============================================================ */
 (function () {
     'use strict';
@@ -11,6 +11,8 @@
     var timerEl  = RL.$('timer');
     var flowTip  = RL.Tip(RL.$('flowTip'));
     var progress = RL.$('progress');
+    var barsEl   = RL.$('timeBars');
+    var gradeEl  = RL.$('gradeBadge');
 
     var currentFastestEl = RL.$('currentFastest');
     var currentAvgEl     = RL.$('currentAvg');
@@ -19,20 +21,22 @@
     var bestAvgEl        = RL.$('bestAvg');
     var bestCorrectEl    = RL.$('bestCorrect');
 
-    var START_DELAY = 500;    // 开始后小球首次出现的延时
     var TIMEOUT = 1000;
-    var COOLDOWN = 260;
-    var PADDING = 40;
+    var COOLDOWN = 240;
+    var EDGE_PAD = 18;
+    var START_DELAY = 500;
+    var HIT_CUTS = [15, 10, 6, 3]; // 连击数 S / A / B / C
 
     var sw = RL.Stopwatch(timerEl);
 
-    var playing = false;      // 小球在场，可被点击
-    var running = false;      // 整场测试进行中（含小球之间的间隔）
-    var armed = false;        // 小球已上屏，处于可测量状态
-    var ended = false;        // 本次测试已结束
+    var playing = false;
+    var cooling = false;
+    var ended = false;
     var times = [];
+    var misses = 0;
     var ballTimer = null;
     var timeoutTimer = null;
+    var rafId = 0;
 
     var best = {
         fastest: RL.store.get('hs.fastest', 'mouseBestFastest'),
@@ -45,7 +49,10 @@
         currentFastestEl.textContent = RL.fmtMs(RL.min(times));
         currentAvgEl.textContent = RL.fmtMs(RL.avg(times));
         currentCorrectEl.textContent = String(times.length);
-        progress.textContent = times.length ? ('已命中 ' + times.length + ' 次') : '';
+        RL.bars(barsEl, times, { limit: 20 });
+        progress.textContent = times.length
+            ? ('已命中 ' + times.length + ' 次' + (misses ? ' · 空枪 ' + misses + ' 次' : ''))
+            : '';
     }
 
     function renderBest() {
@@ -55,115 +62,133 @@
     }
 
     function saveBest() {
-        var f = RL.min(times), a = RL.avg(times);
-        if (f === null) return;
-        best.fastest = RL.betterLower(best.fastest, f);
-        best.avg = RL.betterLower(best.avg, a);
-        best.correct = RL.betterHigher(best.correct, times.length);
+        var st = RL.stats(times);
+        if (!st.count) return;
+        best.fastest = RL.betterLower(best.fastest, st.min);
+        best.avg = RL.betterLower(best.avg, st.avg);
+        best.correct = RL.betterHigher(best.correct, st.count);
         RL.store.set('hs.fastest', Math.round(best.fastest));
         RL.store.set('hs.avg', Math.round(best.avg));
         RL.store.set('hs.correct', best.correct);
         renderBest();
     }
 
+    /* ---------- 难度曲线 ---------- */
+    function ballSize() {
+        /* 每命中 4 次缩小 2px，下限 22px */
+        return Math.max(22, 36 - Math.floor(times.length / 4) * 2);
+    }
+
     /* ---------- 流程 ---------- */
     function clearTimers() {
         clearTimeout(ballTimer);
         clearTimeout(timeoutTimer);
+        cancelAnimationFrame(rafId);
+        ballTimer = timeoutTimer = null;
     }
 
-    /* 让小球在下一帧出现，并把那一帧作为计时起点 */
     function showBall() {
-        if (ended || !running) return;
-        armed = false;
-        playing = true;
-        var x = RL.rand(PADDING, Math.max(PADDING, box.clientWidth - PADDING));
-        ball.style.left = x + 'px';
-        ball.classList.remove('hidden');
-        flowTip('快速点击目标小球！', 'yellow');
+        ballTimer = null;
+        if (ended || !playing) return;
 
-        RL.afterPaint(function (ts) {
+        /* 在下一帧内一次性完成：定位 → 显示小球 → 放开点击 → 以该帧时间戳起表 */
+        cancelAnimationFrame(rafId);
+        rafId = RL.onFrame(function (ts) {
             if (ended || !playing) return;
-            armed = true;
-            var start = ts || performance.now();
-            sw.mark(start);
+
+            var size = ballSize();
+            ball.style.width = size + 'px';
+            ball.style.height = size + 'px';
+            var pad = size / 2 + EDGE_PAD;
+            var x = RL.rand(pad, Math.max(pad, box.clientWidth - pad));
+            ball.style.left = x + 'px';
+            ball.classList.remove('hidden');
+            flowTip('快速点击目标小球！', 'yellow');
+
+            cooling = false;
+            sw.start(ts);
             clearTimeout(timeoutTimer);
             timeoutTimer = setTimeout(timeout, TIMEOUT);
         });
     }
 
     function timeout() {
-        if (ended || !running) return;
-        if (!armed) return;                 // 小球还没上屏，不计超时
-        clearTimers();
+        timeoutTimer = null;
+        if (ended || !playing) return;
         sw.stop();
-        armed = false;
-        playing = false;
         ball.classList.add('hidden');
-        endGame('超时！' + TIMEOUT + ' ms 内未点击');
+        endGame('超时！1000 ms 内未点击');
     }
 
     function startTest() {
         clearTimers();
         ball.classList.add('hidden');
-        sw.reset();
         times = [];
-        armed = false;
-        playing = false;
-        running = true;
+        misses = 0;
+        playing = true;
+        cooling = true;
         ended = false;
+        RL.renderGrade(gradeEl, null);
         renderCurrent();
         flowTip('准备开始…', 'yellow');
+        RL.sound.play('start');
         ballTimer = setTimeout(showBall, START_DELAY);
     }
 
     function endGame(reason) {
         playing = false;
-        running = false;
-        armed = false;
         ended = true;
+        cooling = false;
         clearTimers();
         sw.reset();
         ball.classList.add('hidden');
         saveBest();
-        flowTip(reason + ' · 命中 ' + times.length + ' 次 · 按空格或点击屏幕重来', 'red');
+        RL.renderGrade(gradeEl, RL.grade(times.length, HIT_CUTS, true));
+        renderCurrent();
+        progress.textContent = '命中 ' + times.length + ' 次' + (misses ? ' · 空枪 ' + misses + ' 次' : '') +
+            (times.length ? ' · 命中率 ' + Math.round(times.length / (times.length + misses) * 100) + '%' : '');
+        flowTip(
+            reason + ' · 命中 ' + times.length + ' 次' +
+            (misses ? ' · 空枪 ' + misses + ' 次' : '') + ' · 点击或按空格重来',
+            'red'
+        );
+        RL.sound.play('fail');
     }
 
     /* ---------- 交互 ---------- */
     function hit(e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        if (ended || !armed) return;        // 未上屏的点击不计入成绩
+        if (!playing || cooling || ended) return;
 
-        var cost = sw.stop();
+        var cost = sw.stop(RL.eventTime(e));
+        cooling = true;
         clearTimeout(timeoutTimer);
-        armed = false;
-        playing = false;
         times.push(cost);
         ball.classList.add('hidden');
         renderCurrent();
-        flowTip('命中！' + cost + ' ms', 'green');
-
+        var streak = times.length;
+        flowTip('命中！' + cost + ' ms · 连击 ' + streak + ' · 目标 ' + ballSize() + ' px', 'green');
+        RL.sound.play(streak % 5 === 0 ? 'great' : 'ok');
         ballTimer = setTimeout(showBall, COOLDOWN);
     }
 
-    ball.addEventListener('click', hit);
-    ball.addEventListener('touchstart', hit, { passive: false });
+    /* 空枪：小球可见时点空舞台，仅记录不中止 */
+    function onStageDown(e) {
+        if (!playing || cooling || ended) return;
+        if (ball.classList.contains('hidden')) return;
+        misses++;
+        flowTip('空枪！未命中目标（空枪 ' + misses + ' 次）', 'orange');
+        RL.sound.play('tick');
+        renderCurrent();
+    }
 
-    /* ---------- 失焦保护 ---------- */
-    RL.onFocusLost(function () {
-        if (!running) return;
-        clearTimers();
-        sw.reset();
-        armed = false;
-        playing = false;
-        ball.classList.add('hidden');
-        saveBest();
-        endGame('检测到切换窗口 · 本次作废');
-    });
+    ball.addEventListener('pointerdown', hit);
+    box.addEventListener('pointerdown', onStageDown);
 
     RL.onActivate(function () {
-        if (running) return;
+        if (playing || cooling) return;
         startTest();
     });
 

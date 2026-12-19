@@ -7,7 +7,7 @@
     <title>箭头反应测试</title>
     <link rel="stylesheet" href="../CSS/style.css">
 </head>
-<body class="test-page">
+<body>
 <a class="back-link" href="../index.html">← 返回主页</a>
 
 <header class="page-head">
@@ -17,17 +17,15 @@
 
 <div class="test-area">
     <div class="stage">
-        <div class="stage-top">
-            <div class="timer" id="timer"></div>
-        </div>
-
         <div class="arrow hidden" id="arrow"></div>
-
-        <div class="stage-bottom">
-            <div class="flow-tip text-gray" id="flowTip">点击屏幕或按空格键开始测试</div>
-            <div class="progress" id="progress"></div>
-        </div>
     </div>
+
+    <div class="hud">
+        <div class="flow-tip text-gray" id="flowTip">点击屏幕或按空格键开始测试</div>
+        <div class="timer" id="timer"></div>
+    </div>
+
+    <div class="progress" id="progress"></div>
 
     <details class="rule-card" open>
         <summary>测试规则</summary>
@@ -35,16 +33,16 @@
             <strong>规则：</strong><br>
             1. 屏幕会随机出现上、下、左、右箭头<br>
             2. 按对应方向键（<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>）或 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 反应，手机可直接滑动<br>
-            3. 从首次箭头出现开始，按错方向或超时即结束<br>
-            4. 超过 600 ms 未操作判定为超时<br>
-            5. 最终统计最快反应时间、平均反应时间与正确次数
+            3. 从首次箭头出现开始，按错方向或超时即结束；连击越高，出题节奏越快<br>
+            4. 超过 600 ms 未操作判定为超时；同一方向最多连续出现 2 次<br>
+            5. 最终统计最快 / 平均反应时间、连击次数与连击评级
         </div>
     </details>
 </div>
 
 <div class="result-container">
     <div class="stats-group">
-        <div class="stats-group-title">本次成绩</div>
+        <div class="stats-group-title">本次成绩 <span class="grade" id="gradeBadge"></span></div>
         <div class="stats cols-3">
             <div class="stat-item">
                 <span class="stat-label">最快反应时间</span>
@@ -59,6 +57,7 @@
                 <span class="stat-value text-yellow" id="currentCorrect">0</span>
             </div>
         </div>
+        <div class="detail" id="hitDots"></div>
     </div>
 
     <div class="stats-group">

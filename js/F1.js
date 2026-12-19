@@ -1,5 +1,7 @@
 /* ============================================================
-   F1.js — F1 发车反应测试（五盏红灯依次亮起 → 熄灭瞬间发车）
+   F1.js — F1 发车反应测试 V2
+   五盏红灯依次亮起 → 随机等待 → 熄灭 / 变绿瞬间发车
+   V2：帧级发车起点 / 抢跑提前量 / 发车记录条 / 评级 / 音效统一
    ============================================================ */
 (function () {
     'use strict';
@@ -7,26 +9,33 @@
     var lights    = document.querySelectorAll('.f1-light');
     var resultEl  = RL.$('result');
     var timerEl   = RL.$('timer');
-    var flowTip   = RL.Tip(RL.$('flowTip'));
+    var tipEl     = RL.$('tip');
     var bestEl    = RL.$('bestRecord');
     var greenMode = RL.$('greenModeToggle');
     var soundMode = RL.$('soundModeToggle');
+    var gradeEl   = RL.$('gradeBadge');
+    var historyEl = RL.$('f1History');
 
     var sw = RL.Stopwatch(timerEl);
 
-    var LIGHT_INTERVAL = 800;      // 每盏灯间隔
-    var MIN_GO_DELAY = 500;        // 全亮后随机等待
+    var FIRST_LIGHT_DELAY = 550;   // 点击后首盏灯亮起
+    var LIGHT_INTERVAL = 700;      // 每盏灯间隔
+    var MIN_GO_DELAY = 600;        // 全亮后随机等待
     var MAX_GO_DELAY = 3000;
-    var HUMAN_MIN_REACTION = 100;  // 低于此值判定抢跑
-    var COOLDOWN = 1500;
+    var HUMAN_MIN_REACTION = 100;  // 低于此值判定无效
+    var COOLDOWN = 1400;
+    var HISTORY_MAX = 8;
+    var GRADE_CUTS = [180, 210, 250, 310]; // S / A / B / C
 
-    var running = false;    // 灯序进行中
-    var measured = false;   // 已进入可测量状态（发车画面确实上屏）
-    var goStamp = 0;        // 发车时刻（0 表示尚未发车）
-    var cooling = false;
+    var STATE = { IDLE: 'idle', SEQUENCE: 'sequence', HOLD: 'hold', GO: 'go', COOLDOWN: 'cooldown' };
+
+    var state = STATE.IDLE;
+    var goStamp = 0;         // 发车帧时间戳
+    var plannedGoAt = 0;     // 计划发车的 performance.now() 时刻
     var lightTimer = null;
     var goTimer = null;
-    var audioCtx = null;
+    var goRaf = 0;
+    var history = [];        // { type: 'ok' | 'foul' | 'invalid', ms }
 
     var best = RL.store.get('f1.best');
 
@@ -41,145 +50,177 @@
     }
 
     function clearLights() {
-        for (var i = 0; i < lights.length; i++) {
-            lights[i].className = 'f1-light';
-        }
+        for (var i = 0; i < lights.length; i++) lights[i].className = 'f1-light';
     }
 
-    /* 规则文字直接写在规则卡里，这里只按模式更新舞台底部提示 */
     function renderTip() {
-        flowTip(greenMode.checked
-            ? '红灯全亮后变绿 · 变绿瞬间点击'
-            : '红灯全亮后熄灭 · 熄灭瞬间点击', 'gray');
+        tipEl.innerHTML = greenMode.checked
+            ? '<strong>规则：</strong>5 盏红灯依次亮起 → 随机 0.6s - 3.0s 红灯<span class="text-green">变绿</span> → 变绿瞬间点击<br>提前发车判罚 | 人类极限反应：≥ 100 ms'
+            : '<strong>规则：</strong>5 盏红灯依次亮起 → 随机 0.6s - 3.0s 红灯熄灭 → 熄灭瞬间点击<br>提前发车判罚 | 人类极限反应：≥ 100 ms';
     }
 
-    /* ---------- 声音 ---------- */
-    function beep(freq, dur, vol, type) {
-        if (!soundMode.checked) return;
-        try {
-            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            var osc = audioCtx.createOscillator();
-            var gain = audioCtx.createGain();
-            osc.type = type || 'sawtooth';
-            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start();
-            osc.stop(audioCtx.currentTime + dur);
-        } catch (e) { /* ignore */ }
+    function renderHistory() {
+        historyEl.innerHTML = '';
+        if (!history.length) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'run-chips';
+        var start = Math.max(0, history.length - HISTORY_MAX);
+        for (var i = start; i < history.length; i++) {
+            var h = history[i];
+            var chip = document.createElement('span');
+            if (h.type === 'ok') {
+                chip.className = 'run-chip is-ok';
+                chip.textContent = h.ms + ' ms';
+                chip.title = '有效发车 · ' + h.ms + ' ms';
+            } else if (h.type === 'foul') {
+                chip.className = 'run-chip is-foul';
+                chip.textContent = '抢跑';
+                chip.title = h.ms > 0 ? '抢跑 · 提前 ' + h.ms + ' ms' : '抢跑';
+            } else {
+                chip.className = 'run-chip is-invalid';
+                chip.textContent = '无效';
+                chip.title = '无效成绩（< 100 ms）';
+            }
+            wrap.appendChild(chip);
+        }
+        historyEl.appendChild(wrap);
     }
+
+    /* ---------- 音效开关（与全局音效状态同步） ---------- */
+    function syncSoundSwitch() { soundMode.checked = RL.sound.isEnabled(); }
+    soundMode.addEventListener('change', function () {
+        RL.sound.setEnabled(soundMode.checked);
+        if (soundMode.checked) RL.sound.play('tick');
+    });
+    RL.sound.onChange(syncSoundSwitch);
 
     /* ---------- 流程 ---------- */
     function reset() {
-        clearInterval(lightTimer);
+        clearTimeout(lightTimer);
         clearTimeout(goTimer);
+        cancelAnimationFrame(goRaf);
+        lightTimer = goTimer = null;
         clearLights();
         sw.reset();
-        running = false;
-        measured = false;
         goStamp = 0;
+        plannedGoAt = 0;
     }
 
     function startTest() {
         reset();
-        running = true;
+        state = STATE.SEQUENCE;
+        RL.renderGrade(gradeEl, null);
         renderResult(greenMode.checked ? '等待红灯变绿' : '等待红灯熄灭', 'yellow');
-        flowTip('集中注意力，盯住信号灯', 'gray');
 
-        var i = 0;
-        lightTimer = setInterval(function () {
-            if (i < lights.length) {
-                lights[i].classList.add('active');
-                beep(220, 0.1, 0.08);
-                i++;
+        var idx = 0;
+        function nextLight() {
+            if (state !== STATE.SEQUENCE) return;
+            if (idx < lights.length) {
+                lights[idx].classList.add('active');
+                RL.sound.play('tick');
+                idx++;
+                lightTimer = setTimeout(nextLight, LIGHT_INTERVAL);
                 return;
             }
-            clearInterval(lightTimer);
+            /* 五灯全亮 → 随机保持 */
+            state = STATE.HOLD;
+            var wait = RL.rand(MIN_GO_DELAY, MAX_GO_DELAY);
+            plannedGoAt = performance.now() + wait;
             goTimer = setTimeout(function () {
-                if (!running) return;
-                if (greenMode.checked) {
-                    for (var k = 0; k < lights.length; k++) {
-                        lights[k].classList.remove('active');
-                        lights[k].classList.add('green');
+                goTimer = null;
+                if (state !== STATE.HOLD) return;
+                /* 在下一帧内完成熄灯 / 变绿，并以帧时间戳作为发车起点 */
+                goRaf = RL.onFrame(function (ts) {
+                    if (state !== STATE.HOLD) return;
+                    state = STATE.GO;
+                    if (greenMode.checked) {
+                        for (var k = 0; k < lights.length; k++) {
+                            lights[k].classList.remove('active');
+                            lights[k].classList.add('green');
+                        }
+                    } else {
+                        clearLights();
                     }
-                } else {
-                    clearLights();
-                }
-                beep(990, 0.35, 0.16);
-                renderResult('发车！', 'green');
-                /* 关键：等发车画面真正上屏的那一帧再取起点，
-                   否则起点会早于人眼看到信号约一帧，成绩系统性偏快。 */
-                RL.afterPaint(function (ts) {
-                    if (!running || goStamp !== 0) return;
-                    goStamp = ts || performance.now();
-                    measured = true;
-                    sw.mark(goStamp);
+                    RL.sound.play('great');
+                    goStamp = ts;
+                    renderResult('发车！', 'green');
+                    sw.start(ts);
                 });
-            }, RL.rand(MIN_GO_DELAY, MAX_GO_DELAY));
-        }, LIGHT_INTERVAL);
-    }
-
-    function judge() {
-        /* 画面还没上屏就点击 = 抢跑 */
-        if (!measured) {
-            reset();
-            renderResult('提前发车 · 判罚', 'red');
-            flowTip('信号未出现就点击，本次抢跑', 'red');
-            cooldown();
-            return;
+            }, wait);
         }
 
-        var reaction = Math.round(performance.now() - goStamp);
-        sw.stop();
-        clearInterval(lightTimer);
-        clearTimeout(goTimer);
-        clearLights();
-        running = false;
-        measured = false;
-        goStamp = 0;
-
-        if (reaction < HUMAN_MIN_REACTION) {
-            renderResult('❌ 无效成绩（< 100 ms）', 'red');
-            flowTip('低于人类极限反应，本次不计入成绩', 'red');
-        } else {
-            renderResult(reaction + ' ms', 'green');
-            flowTip('发车反应：' + reaction + ' ms', 'green');
-            best = RL.betterLower(best, reaction);
-            RL.store.set('f1.best', best);
-            renderBest();
-        }
-        cooldown();
+        lightTimer = setTimeout(nextLight, FIRST_LIGHT_DELAY);
     }
 
-    function cooldown() {
-        cooling = true;
+    function afterResult() {
+        state = STATE.COOLDOWN;
         setTimeout(function () {
-            cooling = false;
+            if (state !== STATE.COOLDOWN) return;
+            state = STATE.IDLE;
             renderResult('点击屏幕或按空格键开始', 'gray');
-            flowTip(greenMode.checked ? '红灯全亮后变绿 · 变绿瞬间点击'
-                                      : '红灯全亮后熄灭 · 熄灭瞬间点击', 'gray');
         }, COOLDOWN);
     }
 
-    /* ---------- 失焦保护：切走即作废本次 ---------- */
-    RL.onFocusLost(function () {
-        if (!running && !cooling) return;
-        reset();
-        cooling = false;
-        renderResult('检测到切换窗口 · 本次作废', 'red');
-        flowTip('离开页面会严重影响计时，请重新开始', 'red');
-    });
+    function judge(e) {
+        var now = RL.eventTime(e);
+
+        /* 灯未灭就点击 → 抢跑判罚，并给出提前量 */
+        if (state === STATE.SEQUENCE || state === STATE.HOLD) {
+            var earlyBy = plannedGoAt ? Math.max(0, Math.round(plannedGoAt - now)) : 0;
+            reset();
+            history.push({ type: 'foul', ms: earlyBy });
+            if (history.length > HISTORY_MAX) history.shift();
+            renderHistory();
+            RL.sound.play('early');
+            renderResult('提前发车 · 判罚' + (earlyBy > 0 ? '（提前 ' + earlyBy + ' ms）' : ''), 'red');
+            RL.renderGrade(gradeEl, null);
+            afterResult();
+            return;
+        }
+
+        if (state !== STATE.GO) return;
+
+        var reaction = sw.stop(now);
+        clearLights();
+        state = STATE.COOLDOWN;
+        plannedGoAt = 0;
+
+        if (reaction < HUMAN_MIN_REACTION) {
+            history.push({ type: 'invalid', ms: reaction });
+            if (history.length > HISTORY_MAX) history.shift();
+            renderHistory();
+            RL.renderGrade(gradeEl, null);
+            renderResult('❌ 无效成绩（< 100 ms）', 'red');
+            RL.sound.play('fail');
+        } else {
+            history.push({ type: 'ok', ms: reaction });
+            if (history.length > HISTORY_MAX) history.shift();
+            renderHistory();
+            renderResult(reaction + ' ms', 'green');
+            RL.renderGrade(gradeEl, RL.grade(reaction, GRADE_CUTS));
+            best = RL.betterLower(best, reaction);
+            RL.store.set('f1.best', Math.round(best));
+            renderBest();
+            RL.sound.play('win');
+        }
+        afterResult();
+    }
 
     /* ---------- 交互 ---------- */
-    RL.onActivate(function () {
-        if (cooling) return;
-        if (!running) { startTest(); return; }
-        judge();
+    RL.onActivate(function (e) {
+        if (state === STATE.IDLE) { startTest(); return; }
+        judge(e);
     });
 
-    greenMode.addEventListener('change', renderTip);
+    greenMode.addEventListener('change', function () {
+        renderTip();
+        if (state === STATE.IDLE) {
+            renderResult('点击屏幕或按空格键开始', 'gray');
+        }
+    });
+
     renderTip();
     renderBest();
+    renderHistory();
+    syncSoundSwitch();
 })();

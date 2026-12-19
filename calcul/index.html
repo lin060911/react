@@ -7,7 +7,7 @@
     <title>运算反应测试</title>
     <link rel="stylesheet" href="../CSS/style.css">
 </head>
-<body class="test-page">
+<body>
 <a class="back-link" href="../index.html">← 返回主页</a>
 
 <header class="page-head">
@@ -40,17 +40,18 @@
             <div class="hint">输入结果的个位数字</div>
         </div>
         <div class="feedback" id="inputFeedback"></div>
-
-        <div class="stage-top">
-            <div class="timer" id="calcTimer"></div>
-            <div class="timer" id="reactTimer"></div>
-        </div>
-
-        <div class="stage-bottom">
-            <div class="flow-tip text-gray" id="flowTip">点击圆形或按空格键开始测试</div>
-            <div class="progress" id="progress"></div>
-        </div>
     </div>
+
+    <div class="hud">
+        <div class="timer" id="calcTimer"></div>
+        <div class="timer" id="reactTimer"></div>
+    </div>
+
+    <div class="hud">
+        <div class="flow-tip text-gray" id="flowTip">点击圆形或按空格键开始测试</div>
+    </div>
+
+    <div class="progress" id="progress"></div>
 
     <details class="rule-card" open>
         <summary>测试规则</summary>
@@ -58,9 +59,9 @@
             <strong>规则：</strong><br>
             1. 圆形内出现带 <span class="text-yellow">□</span> 的计算题，算出结果的<span class="text-blue">个位数字（0-9）</span>并输入<br>
             2. 圆形会随机变绿，此时立即点击圆形或按空格键<br>
-            3. 共有 5 次「变绿」，第 5 次反应后结束测试<br>
+            3. 共有 5 次「变绿」，第 5 次反应（或漏反应）后结束测试；超过 3 秒未点按记为漏反应<br>
             4. 成绩 = 计算速度 / 正确率 / 计算题数 与 平均反应时间<br>
-            5. 至少完成 5 道计算题才会记录有效分数
+            5. 至少完成 5 道计算题才会记录有效分数，答对答错以圆点轨迹呈现
         </div>
     </details>
 </div>
@@ -78,6 +79,7 @@
                 <span class="stat-value text-orange" id="currentReactAvg">-- ms</span>
             </div>
         </div>
+        <div class="detail detail-dots" id="calcDetail"></div>
     </div>
 
     <div class="stats-group">

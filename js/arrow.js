@@ -1,6 +1,7 @@
 /* ============================================================
-   arrow.js — 箭头反应测试（方向键 / WASD / 滑动）
-   计时规则：以「箭头真正绘制到屏幕」的那一帧为起点。
+   arrow.js — 箭头反应测试 V2（方向键 / WASD / 滑动）
+   V2：同方向不三连 / 间隔随连击自适应收紧 / 帧级起点 +
+       事件时间戳 / 评级 / 连击圆点轨迹 / 方向错与超时区分
    ============================================================ */
 (function () {
     'use strict';
@@ -9,6 +10,8 @@
     var timerEl  = RL.$('timer');
     var flowTip  = RL.Tip(RL.$('flowTip'));
     var progress = RL.$('progress');
+    var dotsEl   = RL.$('hitDots');
+    var gradeEl  = RL.$('gradeBadge');
 
     var currentFastestEl = RL.$('currentFastest');
     var currentAvgEl     = RL.$('currentAvg');
@@ -26,22 +29,24 @@
         ArrowRight: 'right', KeyD: 'right'
     };
 
-    var MIN_DELAY = 220;
-    var MAX_DELAY = 620;
     var TIMEOUT = 600;
-    var COOLDOWN = 320;
-    var SWIPE_THRESHOLD = 28;
+    var START_DELAY = 500;
+    var SWIPE_THRESHOLD = 24;
+    var MAX_SAME_RUN = 2;        // 同一方向最多连续出现 2 次
+    var HIT_CUTS = [15, 10, 6, 3]; // 连击数 S / A / B / C
 
     var sw = RL.Stopwatch(timerEl);
 
-    var playing = false;      // 箭头在场，可作答
-    var running = false;      // 整场测试进行中（含箭头之间的间隔）
-    var armed = false;        // 箭头已上屏，处于可测量状态
+    var playing = false;
+    var cooling = false;
+    var ended = false;
     var direction = '';
     var times = [];
+    var marks = [];
+    var lastDirs = [];
     var nextTimer = null;
     var timeoutTimer = null;
-    var msgTimer = null;
+    var rafId = 0;
     var touchOrigin = null;
 
     var best = {
@@ -62,7 +67,7 @@
         currentFastestEl.textContent = RL.fmtMs(RL.min(times));
         currentAvgEl.textContent = RL.fmtMs(RL.avg(times));
         currentCorrectEl.textContent = String(times.length);
-        progress.textContent = running ? ('已正确 ' + times.length + ' 次') : '';
+        RL.dots(dotsEl, marks);
     }
 
     function renderBest() {
@@ -72,122 +77,151 @@
     }
 
     function saveBest() {
-        var f = RL.min(times), a = RL.avg(times);
-        if (f === null) return;
-        best.fastest = RL.betterLower(best.fastest, f);
-        best.avg = RL.betterLower(best.avg, a);
-        best.correct = RL.betterHigher(best.correct, times.length);
+        var st = RL.stats(times);
+        if (!st.count) return;
+        best.fastest = RL.betterLower(best.fastest, st.min);
+        best.avg = RL.betterLower(best.avg, st.avg);
+        best.correct = RL.betterHigher(best.correct, st.count);
         RL.store.set('arrow.fastest', Math.round(best.fastest));
         RL.store.set('arrow.avg', Math.round(best.avg));
         RL.store.set('arrow.correct', best.correct);
         renderBest();
     }
 
+    /* ---------- 方向与节奏 ---------- */
+    function pickDirection() {
+        var dir = RL.pick(DIRECTIONS);
+        var n = lastDirs.length;
+        if (n >= MAX_SAME_RUN && lastDirs[n - 1] === dir && lastDirs[n - 2] === dir) {
+            var others = DIRECTIONS.filter(function (d) { return d !== dir; });
+            dir = RL.pick(others);
+        }
+        lastDirs.push(dir);
+        if (lastDirs.length > MAX_SAME_RUN) lastDirs.shift();
+        return dir;
+    }
+
+    /* 随连击数提高，出现间隔整体收紧（下限保护，避免不可完成） */
+    function scheduleNext() {
+        cooling = true;
+        var n = times.length;
+        var lo = Math.max(170, 240 - n * 4);
+        var hi = Math.max(lo + 130, 620 - n * 14);
+        clearTimeout(nextTimer);
+        nextTimer = setTimeout(function () {
+            nextTimer = null;
+            showArrow();
+        }, RL.rand(lo, hi));
+    }
+
     /* ---------- 流程 ---------- */
     function clearTimers() {
         clearTimeout(nextTimer);
         clearTimeout(timeoutTimer);
-        clearTimeout(msgTimer);
+        cancelAnimationFrame(rafId);
+        nextTimer = timeoutTimer = null;
     }
 
     function showArrow() {
-        if (!running) return;
-        armed = false;
-        playing = true;
-        direction = RL.pick(DIRECTIONS);
-        renderArrow(direction);
-        flowTip('按对应方向键', 'yellow');
+        if (ended || !playing) return;
+        /* 在下一帧内一次性完成：定方向 → 显示箭头 → 放开输入 → 以该帧时间戳起表 */
+        cancelAnimationFrame(rafId);
+        rafId = RL.onFrame(function (ts) {
+            if (ended || !playing) return;
+            direction = pickDirection();
+            renderArrow(direction);
+            flowTip('按对应方向键 · 连击 ' + times.length, 'yellow');
 
-        /* 关键：起点取「箭头已上屏」那一帧的时间戳 */
-        RL.afterPaint(function (ts) {
-            if (!running || !playing || armed) return;
-            armed = true;
-            sw.mark(ts || performance.now());
+            cooling = false;
+            sw.start(ts);
             clearTimeout(timeoutTimer);
-            timeoutTimer = setTimeout(function () { endGame('超时！' + TIMEOUT + ' ms 内未操作'); }, TIMEOUT);
+            timeoutTimer = setTimeout(function () {
+                timeoutTimer = null;
+                finish('超时！600 ms 内未操作', 'miss');
+            }, TIMEOUT);
         });
-    }
-
-    function scheduleNext() {
-        clearTimeout(nextTimer);
-        nextTimer = setTimeout(showArrow, RL.rand(MIN_DELAY, MAX_DELAY));
     }
 
     function startTest() {
         clearTimers();
         renderArrow('');
-        sw.reset();
         times = [];
-        running = true;
-        playing = false;
-        armed = false;
+        marks = [];
+        lastDirs = [];
         direction = '';
+        playing = true;
+        ended = false;
+        cooling = true;
         renderCurrent();
+        RL.renderGrade(gradeEl, null);
+        progress.textContent = '';
         flowTip('准备开始…', 'yellow');
-        nextTimer = setTimeout(showArrow, 500);
+        RL.sound.play('start');
+        nextTimer = setTimeout(function () {
+            nextTimer = null;
+            showArrow();
+        }, START_DELAY);
     }
 
-    function endGame(reason) {
-        running = false;
+    function finish(reason, mark) {
         playing = false;
-        armed = false;
+        ended = true;
+        cooling = false;
+        direction = '';
         clearTimers();
         sw.reset();
         renderArrow('');
+        if (mark) marks.push(mark);
         renderCurrent();
         saveBest();
-        progress.textContent = '';
+        RL.renderGrade(gradeEl, RL.grade(times.length, HIT_CUTS, true));
+        progress.textContent = '连击 ' + times.length + ' 次';
         flowTip(reason + ' · 正确 ' + times.length + ' 次 · 按空格或点击屏幕重来', 'red');
+        RL.sound.play('fail');
     }
 
     /* ---------- 作答 ---------- */
-    function answer(input) {
-        if (!running || !playing || !armed || !direction) return;
-        armed = false;
-        var cost = sw.stop();
+    function answer(input, ts) {
+        if (!playing || ended || cooling || !direction) return;
+        var cost = sw.stop(ts);
         clearTimeout(timeoutTimer);
         renderArrow('');
-        playing = false;
+        cooling = true;
 
         if (input === direction) {
             times.push(cost);
+            marks.push('ok');
+            direction = '';
             renderCurrent();
-            flowTip('正确！' + cost + ' ms', 'green');
+            progress.textContent = '连击 ' + times.length + ' 次';
+            flowTip('正确！' + cost + ' ms · 连击 ' + times.length, 'green');
+            RL.sound.play('ok');
             scheduleNext();
         } else {
-            flowTip('方向错误！测试结束 · 最后用时 ' + cost + ' ms', 'red');
-            saveBest();
-            running = false;
-            clearTimeout(msgTimer);
-            msgTimer = setTimeout(function () {
-                if (running) return;      // 期间已经开始新一轮，别覆盖新提示
-                flowTip('方向错误，测试结束 · 正确 ' + times.length + ' 次 · 按空格或点击屏幕重来', 'red');
-            }, 900);
+            marks.push('bad');
+            finish('方向错误！最后用时 ' + cost + ' ms', null);
         }
     }
 
-    /* ---------- 失焦保护 ---------- */
-    RL.onFocusLost(function () {
-        if (!running) return;
-        endGame('检测到切换窗口 · 本次作废');
-    });
-
     RL.onActivate(function () {
-        if (playing) return;          // 箭头在场时，点击屏幕不当作开始
-        if (running) return;
+        if (playing || cooling) return;
         startTest();
     });
 
     document.addEventListener('keydown', function (e) {
         var dir = KEY_MAP[e.code];
         if (!dir) return;
+        if (e.repeat) { e.preventDefault(); return; }
+        /* 未开始时交给空格激活逻辑；方向键仅在测试中生效 */
+        if (!playing) return;
         e.preventDefault();
-        answer(dir);
+        answer(dir, RL.eventTime(e));
     });
 
     /* 移动端：滑动作答 */
     document.addEventListener('touchstart', function (e) {
         var t = e.touches[0];
+        if (!t) return;
         touchOrigin = { x: t.clientX, y: t.clientY };
     }, { passive: true });
 
@@ -197,8 +231,9 @@
         var dx = t.clientX - touchOrigin.x;
         var dy = t.clientY - touchOrigin.y;
         touchOrigin = null;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_THRESHOLD) return;   // 轻点视为开始
-        answer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_THRESHOLD) return;   // 轻点不当作滑动
+        var dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+        answer(dir, RL.eventTime(e));
     }, { passive: true });
 
     renderCurrent();

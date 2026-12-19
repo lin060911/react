@@ -7,7 +7,7 @@
     <title>头线定位测试</title>
     <link rel="stylesheet" href="../CSS/style.css">
 </head>
-<body class="test-page">
+<body>
 <a class="back-link" href="../index.html">← 返回主页</a>
 
 <header class="page-head">
@@ -19,33 +19,31 @@
     <div class="stage stage-line" id="targetContainer">
         <div class="head-line"></div>
         <div class="target-ball hidden" id="targetBall"></div>
-
-        <div class="stage-top">
-            <div class="timer" id="timer"></div>
-        </div>
-
-        <div class="stage-bottom">
-            <div class="flow-tip text-gray" id="flowTip">点击屏幕或按空格键开始测试</div>
-            <div class="progress" id="progress"></div>
-        </div>
     </div>
+
+    <div class="hud">
+        <div class="flow-tip text-gray" id="flowTip">点击屏幕或按空格键开始测试</div>
+        <div class="timer" id="timer"></div>
+    </div>
+
+    <div class="progress" id="progress"></div>
 
     <details class="rule-card" open>
         <summary>测试规则</summary>
         <div class="rule-body">
             <strong>规则：</strong><br>
-            1. 水平头线上会随机出现小球<br>
+            1. 水平头线上会随机出现小球，命中越多，目标球越小、出现越快<br>
             2. 快速移动鼠标点击小球，模拟 FPS 头线定位<br>
             3. 从首次小球出现开始，直到反应超时结束<br>
-            4. 超过 1000 ms 未点击判定为超时<br>
-            5. 最终统计最快点击时间、平均点击时间与正确次数
+            4. 超过 1000 ms 未点击判定为超时；小球可见时点空舞台记为「空枪」<br>
+            5. 最终统计最快 / 平均点击时间、命中次数、命中率与连击评级
         </div>
     </details>
 </div>
 
 <div class="result-container">
     <div class="stats-group">
-        <div class="stats-group-title">本次成绩</div>
+        <div class="stats-group-title">本次成绩 <span class="grade" id="gradeBadge"></span></div>
         <div class="stats cols-3">
             <div class="stat-item">
                 <span class="stat-label">最快点击时间</span>
@@ -60,6 +58,7 @@
                 <span class="stat-value text-yellow" id="currentCorrect">0</span>
             </div>
         </div>
+        <div class="detail" id="timeBars"></div>
     </div>
 
     <div class="stats-group">

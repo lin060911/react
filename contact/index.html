@@ -7,68 +7,39 @@
     <title>敬请期待</title>
     <link rel="stylesheet" href="../CSS/style.css">
     <style>
-        body {
-            touch-action: manipulation;
-        }
-        .coming-soon-container {
+        .soon-card {
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: center;
-            min-height: 60vh;
+            gap: 14px;
+            width: 100%;
+            max-width: 420px;
+            margin-top: 24px;
+            padding: 40px 28px;
             text-align: center;
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-card);
         }
-        .coming-soon-icon {
-            font-size: 80px;
-            margin-bottom: 20px;
-            animation: bounce 2s ease-in-out infinite;
-        }
-        @keyframes bounce {
-            0%, 100% { transform: translateY(0); }
-            50% { transform: translateY(-15px); }
-        }
-        .coming-soon-title {
-            font-size: 28px;
-            color: #00ff88;
-            margin-bottom: 10px;
-            letter-spacing: 2px;
-        }
-        .coming-soon-desc {
-            font-size: 16px;
-            color: #999999;
-            max-width: 400px;
-            line-height: 1.6;
-        }
-        .back-btn {
-            margin-top: 30px;
-            padding: 12px 30px;
-            background: rgba(0, 255, 136, 0.15);
-            border: 2px solid #00ff88;
-            border-radius: 25px;
-            color: #00ff88;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
-            text-decoration: none;
-            transition: all 0.3s ease;
-        }
-        .back-btn:hover {
-            background: rgba(0, 255, 136, 0.3);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 15px rgba(0, 255, 136, 0.3);
-        }
+        .soon-icon { font-size: 64px; line-height: 1; }
+        .soon-title { font-size: 24px; font-weight: 800; letter-spacing: 2px; color: var(--color-accent); }
+        .soon-desc { font-size: 14px; line-height: 1.9; color: var(--color-neutral); }
     </style>
 </head>
 <body>
-    <div class="coming-soon-container">
-        <div class="coming-soon-icon">🧑‍💻</div>
-        <h1 class="coming-soon-title">敬请期待</h1>
-        <p class="coming-soon-desc">
-            更多反应测试项目正在开发中<br>
-            敬请期待更新！
-        </p>
-        <a href="../index.html" class="back-btn">← 返回主页</a>
-    </div>
-    <footer class="coming-soon-desc">投稿邮箱：lin060911@qq.com</footer>
+<a class="back-link" href="../index.html">← 返回主页</a>
+
+<div class="soon-card">
+    <div class="soon-icon">🧑‍💻</div>
+    <h1 class="soon-title">敬请期待</h1>
+    <p class="soon-desc">
+        更多反应测试项目正在开发中<br>
+        也欢迎投稿你想要的测试玩法
+    </p>
+    <a class="btn btn-primary" href="../index.html">← 返回主页</a>
+</div>
+
+<div class="footer">投稿邮箱：lin060911@qq.com</div>
 </body>
 </html>

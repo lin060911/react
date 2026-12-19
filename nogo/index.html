@@ -7,7 +7,7 @@
     <title>Go / No-Go 抑制反应测试</title>
     <link rel="stylesheet" href="../CSS/style.css">
 </head>
-<body class="test-page">
+<body>
 <a class="back-link" href="../index.html">← 返回主页</a>
 
 <header class="page-head">
@@ -17,34 +17,30 @@
 
 <div class="test-area">
     <div class="stage">
-        <div class="stage-top">
-            <div class="timer" id="timer"></div>
-        </div>
-
         <div class="stimulus-circle circle-wait" id="circle"></div>
-
-        <div class="stage-bottom">
-            <div class="flow-tip text-gray" id="flowTip">点击圆形或按空格键开始测试</div>
-            <div class="progress" id="progress"></div>
-        </div>
     </div>
+
+    <div class="hud">
+        <div class="flow-tip text-gray" id="flowTip">点击圆形或按空格键开始测试</div>
+    </div>
+
+    <div class="progress" id="progress"></div>
 
     <details class="rule-card" open>
         <summary>测试规则</summary>
         <div class="rule-body">
             <strong>规则：</strong><br>
-            1. 点击圆形开始，共进行 10 次测试<br>
+            1. 点击圆形开始，共进行 10 次测试（其中 3 - 4 次 NO-GO，同一信号不会连续出现 3 次）<br>
             2. 出现 <span class="text-green">绿色 GO</span> 时立即点击，越快越好<br>
-            3. 出现 <span class="text-red">红色 NO-GO</span> 时切勿点击，忍住才算对<br>
-            4. 结束后给出 Go 正确率、No-Go 正确率与平均反应时间<br>
-            5. 信号出现前点击按失败处理；测试中切出页面本次作废
+            3. 出现 <span class="text-red">红色 NO-GO</span> 时切勿点击，忍住才算对；等待期间点击记为抢跑<br>
+            4. 结束后给出 Go 正确率、No-Go 正确率、平均反应时间与综合评级
         </div>
     </details>
 </div>
 
 <div class="result-container">
     <div class="stats-group">
-        <div class="stats-group-title">本次成绩</div>
+        <div class="stats-group-title">本次成绩 <span class="grade" id="gradeBadge"></span></div>
         <div class="stats cols-3">
             <div class="stat-item">
                 <span class="stat-label">Go 正确率</span>
@@ -59,6 +55,7 @@
                 <span class="stat-value text-yellow" id="avgRT">-- ms</span>
             </div>
         </div>
+        <div class="detail" id="trialDots"></div>
     </div>
 
     <div class="stats-group">

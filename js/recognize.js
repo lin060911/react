@@ -1,8 +1,8 @@
 /* ============================================================
-   recognize.js — 辨别反应测试（按颜色 + 形状锁定目标图形）
-   计时规则：以「本组图形真正绘制到屏幕」的那一帧为起点。
-   统计口径：一组 = 一次点击。点错同样消耗一组，只影响准确率，
-             因此准确率恒等于 正确数 / 总组数，不可能超过 100%。
+   recognize.js — 辨别反应测试 V2（按颜色 + 形状锁定目标图形）
+   V2：目标属性袋抽均衡 / 干扰项去重 + 固定混入「同形异色 / 同色异形」
+       易混项 / 渐进数量 / 渐进难度 / 谜底错选时高亮正确项 /
+       准确率与用时轨迹 / 复合评级 / 修复空成绩写入
    ============================================================ */
 (function () {
     'use strict';
@@ -11,12 +11,15 @@
     var timerEl  = RL.$('timer');
     var flowTip  = RL.Tip(RL.$('flowTip'));
     var progress = RL.$('progress');
+    var dotsEl   = RL.$('resultDots');
+    var barsEl   = RL.$('timeBars');
+    var gradeEl  = RL.$('gradeBadge');
 
-    var currentAvgEl       = RL.$('currentAvg');
-    var currentAccuracyEl  = RL.$('currentAccuracy');
-    var currentCountEl     = RL.$('currentCount');
-    var bestAvgEl          = RL.$('bestAvg');
-    var bestAccuracyEl     = RL.$('bestAccuracy');
+    var currentAvgEl      = RL.$('currentAvg');
+    var currentAccuracyEl = RL.$('currentAccuracy');
+    var currentCountEl    = RL.$('currentCount');
+    var bestAvgEl         = RL.$('bestAvg');
+    var bestAccuracyEl    = RL.$('bestAccuracy');
 
     var SHAPES = [
         { name: '圆形', cls: 'shape-circle' },
@@ -39,21 +42,25 @@
     ];
 
     var TOTAL_ROUNDS = 15;
-    var MIN_SHAPES = 4;
-    var MAX_SHAPES = 8;
     var COOLDOWN = 420;
+    var GRADE_CUTS = [650, 850, 1100, 1500]; // S / A / B / C（正确时平均用时）
 
     var sw = RL.Stopwatch(timerEl);
 
     var playing = false;
-    var armed = false;        // 本组图形已上屏，处于可测量状态
     var cooling = false;
     var ended = false;
-    var round = 0;            // 已完成组数（对错都算）
-    var hitTimes = [];        // 仅正确时的用时
-    var hitCount = 0;         // 正确组数
+    var round = 0;
+    var hitTimes = [];
+    var marks = [];
+    var hitCount = 0;
+    var wrongCount = 0;
     var pending = null;
+    var rafId = 0;
     var target = null;
+    var lastTarget = null;
+    var colorBag = null;
+    var shapeBag = null;
 
     var best = {
         avg: RL.store.get('recognize.avg', 'discriminationBestAvg'),
@@ -66,6 +73,7 @@
         var acc = round > 0 ? (hitCount / round) * 100 : null;
         currentAccuracyEl.textContent = RL.fmtPct(acc);
         currentCountEl.textContent = round + ' / ' + TOTAL_ROUNDS;
+        RL.bars(barsEl, hitTimes);
     }
 
     function renderBest() {
@@ -73,10 +81,76 @@
         bestAccuracyEl.textContent = RL.fmtPct(best.accuracy);
     }
 
-    /* 图形尺寸跟着舞台一起放大（舞台现在占屏幕大部分高度） */
     function shapeSize() {
-        var w = box.clientWidth || 1180;
-        return Math.round(Math.max(52, Math.min(118, w / 11)));
+        var w = box.clientWidth;
+        if (w < 380) return 46;
+        if (w < 620) return 62;
+        return 84;
+    }
+
+    /* 渐进数量：前 5 组 4-6 个，中 5 组 5-7 个，后 5 组 6-8 个 */
+    function shapesForRound() {
+        if (round < 5) return RL.randInt(4, 6);
+        if (round < 10) return RL.randInt(5, 7);
+        return RL.randInt(6, 8);
+    }
+
+    /* 目标选择：颜色、形状各自袋抽，保证 15 组内分布均衡且不连出同一组合 */
+    function pickTarget() {
+        var color, shape, guard = 0;
+        do {
+            color = colorBag(lastTarget ? lastTarget.color : undefined);
+            shape = shapeBag(lastTarget ? lastTarget.shape : undefined);
+            guard++;
+        } while (lastTarget && color.name === lastTarget.color.name &&
+                 shape.name === lastTarget.shape.name && guard < 8);
+        target = { color: color, shape: shape };
+        lastTarget = target;
+        return target;
+    }
+
+    /* 干扰项：组合唯一，并固定混入「同形异色」「同色异形」各 1 个 */
+    function buildItems(tColor, tShape, count) {
+        var items = [];
+        var used = {};
+        used[tColor.name + '|' + tShape.name] = true;
+
+        function add(c, s) {
+            items.push({ color: c, shape: s, correct: false });
+            used[c.name + '|' + s.name] = true;
+        }
+        function pickOther(list, exclude) {
+            var pool = list.filter(function (x) { return x.name !== exclude.name; });
+            return RL.pick(pool);
+        }
+
+        if (count >= 4) {
+            add(pickOther(COLORS, tColor), tShape);   // 同形异色
+            add(tColor, pickOther(SHAPES, tShape));   // 同色异形
+        }
+
+        var guard = 0;
+        while (items.length < count - 1 && guard < 600) {
+            guard++;
+            var c = RL.pick(COLORS), s = RL.pick(SHAPES);
+            var k = c.name + '|' + s.name;
+            if (used[k]) continue;
+            add(c, s);
+        }
+        /* 极端兜底：逐一遍历组合补齐 */
+        if (items.length < count - 1) {
+            for (var ci = 0; ci < COLORS.length && items.length < count - 1; ci++) {
+                for (var si = 0; si < SHAPES.length && items.length < count - 1; si++) {
+                    var key = COLORS[ci].name + '|' + SHAPES[si].name;
+                    if (!used[key]) add(COLORS[ci], SHAPES[si]);
+                }
+            }
+        }
+
+        RL.shuffle(items);
+        var correctIndex = RL.randInt(0, items.length);
+        items.splice(correctIndex, 0, { color: tColor, shape: tShape, correct: true });
+        return items;
     }
 
     /* ---------- 一组 ---------- */
@@ -85,11 +159,12 @@
         for (var i = 0; i < nodes.length; i++) nodes[i].remove();
     }
 
-    function buildShape(shape, color, isCorrect, size) {
+    function buildShape(shape, color, isCorrect) {
         var node = document.createElement('div');
         node.className = 'shape ' + shape.cls;
         node.dataset.correct = isCorrect ? 'true' : 'false';
 
+        var size = shapeSize();
         if (shape.cls === 'shape-triangle') {
             node.style.borderLeftWidth = (size / 2) + 'px';
             node.style.borderRightWidth = (size / 2) + 'px';
@@ -109,64 +184,43 @@
     }
 
     function showRound() {
-        if (!playing) return;
-        clearStage();
-        armed = false;
-        sw.reset();
+        if (!playing || ended) return;
+        /* 在下一帧内一次性完成：清场 → 选目标 → 放置图形 → 放开点击 → 以该帧时间戳起表 */
+        cancelAnimationFrame(rafId);
+        rafId = RL.onFrame(function (ts) {
+            if (!playing || ended) return;
+            clearStage();
 
-        var count = RL.randInt(MIN_SHAPES, MAX_SHAPES);
-        var tColor = RL.pick(COLORS);
-        var tShape = RL.pick(SHAPES);
-        target = { color: tColor, shape: tShape };
+            var count = shapesForRound();
+            var t = pickTarget();
+            var items = buildItems(t.color, t.shape, count);
+            var size = shapeSize();
+            var pts = RL.scatter(box, count, size);
 
-        var size = shapeSize();
-        var pts = RL.scatter(box, count, size);
+            flowTip('选择 [ ' + t.color.name + ' ] 的 [ ' + t.shape.name + ' ]', 'imp');
+            progress.textContent = '第 ' + (round + 1) + ' / ' + TOTAL_ROUNDS + ' 组 · 图形 ' + count + ' 个';
 
-        flowTip('选择 [ ' + tColor.name + ' ] 的 [ ' + tShape.name + ' ]', 'imp');
-        progress.textContent = '第 ' + (round + 1) + ' / ' + TOTAL_ROUNDS + ' 组 · 图形 ' + count + ' 个';
-
-        var correctIndex = RL.randInt(0, count - 1);
-        for (var i = 0; i < count; i++) {
-            var isCorrect = (i === correctIndex);
-            var shape, color;
-            if (isCorrect) {
-                shape = tShape;
-                color = tColor;
-            } else {
-                /* 干扰项：不允许与目标完全相同 */
-                do {
-                    shape = RL.pick(SHAPES);
-                    color = RL.pick(COLORS);
-                } while (shape.name === tShape.name && color.name === tColor.name);
+            for (var i = 0; i < count; i++) {
+                var item = items[i];
+                var node = buildShape(item.shape, item.color, item.correct);
+                node.style.left = pts[i].x + 'px';
+                node.style.top = pts[i].y + 'px';
+                node.addEventListener('pointerdown', onClick);
+                box.appendChild(node);
             }
 
-            var node = buildShape(shape, color, isCorrect, size);
-            node.style.left = pts[i].x + 'px';
-            node.style.top = pts[i].y + 'px';
-            node.addEventListener('click', onClick);
-            node.addEventListener('touchstart', function (e) {
-                e.preventDefault();
-                onClick.call(this, e);
-            }, { passive: false });
-            /* 直接插入即可见：不使用淡入 / 缩放动画，避免影响反应计时 */
-            box.appendChild(node);
-        }
-
-        /* 关键：起点取「图形已上屏」那一帧的时间戳 */
-        RL.afterPaint(function (ts) {
-            if (!playing || ended || armed) return;
-            armed = true;
-            sw.mark(ts || performance.now());
+            cooling = false;
+            sw.start(ts);
         });
     }
 
     function onClick(e) {
         e.stopPropagation();
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (!playing || cooling || ended) return;
-        if (!armed) return;                 // 未上屏的点击不计入成绩
+        cooling = true;
 
-        var cost = sw.stop();
-        armed = false;
+        var cost = sw.stop(RL.eventTime(e));
         var isCorrect = this.dataset.correct === 'true';
         this.classList.add(isCorrect ? 'correct' : 'wrong');
 
@@ -174,73 +228,92 @@
         if (isCorrect) {
             hitTimes.push(cost);
             hitCount++;
+            marks.push('ok');
             flowTip('正确！用时 ' + cost + ' ms', 'green');
+            RL.sound.play('ok');
         } else {
-            flowTip('错误！目标：' + target.color.name + '的' + target.shape.name, 'red');
+            wrongCount++;
+            marks.push('bad');
+            /* 错选时同时高亮真正的目标，方便复盘 */
+            var nodes = box.querySelectorAll('.shape');
+            for (var i = 0; i < nodes.length; i++) {
+                if (nodes[i].dataset.correct === 'true') nodes[i].classList.add('correct');
+            }
+            flowTip('错误！目标是 ' + target.color.name + '的' + target.shape.name, 'red');
+            RL.sound.play('fail');
         }
         renderCurrent();
+        RL.dots(dotsEl, marks);
 
-        cooling = true;
-        if (round >= TOTAL_ROUNDS) { pending = setTimeout(finish, COOLDOWN); return; }
-        pending = setTimeout(function () { cooling = false; showRound(); }, COOLDOWN);
+        clearTimeout(pending);
+        if (round >= TOTAL_ROUNDS) {
+            pending = setTimeout(finish, COOLDOWN);
+        } else {
+            pending = setTimeout(showRound, COOLDOWN);
+        }
     }
 
     /* ---------- 流程 ---------- */
     function startGame() {
         clearTimeout(pending);
+        cancelAnimationFrame(rafId);
         playing = true;
-        armed = false;
         ended = false;
-        cooling = false;
+        cooling = true;
         round = 0;
         hitTimes = [];
+        marks = [];
         hitCount = 0;
-        sw.reset();
+        wrongCount = 0;
+        target = null;
+        lastTarget = null;
+        colorBag = RL.makeBag(COLORS);
+        shapeBag = RL.makeBag(SHAPES);
         clearStage();
         renderCurrent();
+        RL.dots(dotsEl, []);
+        RL.renderGrade(gradeEl, null);
         progress.textContent = '';
         flowTip('测试开始！寻找目标图形', 'yellow');
+        RL.sound.play('start');
         pending = setTimeout(showRound, 420);
-    }
-
-    function abort(reason) {
-        clearTimeout(pending);
-        playing = false;
-        armed = false;
-        cooling = false;
-        ended = true;
-        sw.reset();
-        clearStage();
-        progress.textContent = '';
-        flowTip(reason + ' · 按空格或点击屏幕重新开始', 'red');
     }
 
     function finish() {
         playing = false;
-        armed = false;
         ended = true;
-        cooling = false;      // 必须解锁，否则结束后点击 / 空格永远无法重开
+        cooling = false;
         clearStage();
         sw.reset();
 
-        var a = RL.avg(hitTimes);
-        /* 准确率 = 正确组数 / 实际完成组数，天然不超过 100% */
-        var acc = round > 0 ? (hitCount / round) * 100 : null;
-        if (a !== null) best.avg = RL.betterLower(best.avg, a);
-        if (acc !== null) best.accuracy = RL.betterHigher(best.accuracy, acc);
-        if (a !== null) RL.store.set('recognize.avg', Math.round(best.avg));
-        if (acc !== null) RL.store.set('recognize.accuracy', Math.round(best.accuracy));
+        var avg = RL.avg(hitTimes);
+        var acc = (hitCount / TOTAL_ROUNDS) * 100;
+        if (avg !== null) best.avg = RL.betterLower(best.avg, avg);
+        best.accuracy = RL.betterHigher(best.accuracy, acc);
+        /* 仅在有有效数值时写入，避免把空成绩存成 0 */
+        if (best.avg !== null && best.avg !== undefined) RL.store.set('recognize.avg', Math.round(best.avg));
+        if (best.accuracy !== null && best.accuracy !== undefined) RL.store.set('recognize.accuracy', Math.round(best.accuracy));
         renderBest();
 
-        progress.textContent = '测试完成 · 共 ' + round + ' 组';
-        flowTip('测试结束！准确率 ' + Math.round(acc || 0) + '% · 按空格或点击屏幕重来', 'yellow');
-    }
+        /* 复合评级：按正确时平均用时定档，再按准确率降档 */
+        var g;
+        if (avg === null) {
+            g = RL.gradeAt(4);
+        } else {
+            g = RL.grade(avg, GRADE_CUTS);
+            if (acc < 100) g = RL.gradeAt(g.index + 1);
+            if (acc < 80) g = RL.gradeAt(g.index + 1);
+        }
+        RL.renderGrade(gradeEl, g);
 
-    /* ---------- 失焦保护 ---------- */
-    RL.onFocusLost(function () {
-        if (!playing && !cooling) return;
-        abort('检测到切换窗口 · 本次作废');
-    });
+        progress.textContent = '测试完成 · 准确率 ' + Math.round(acc) + '%（' + hitCount + ' / ' + TOTAL_ROUNDS + '）';
+        flowTip(
+            '测试结束！平均 ' + RL.fmtMs(avg) + ' · 准确率 ' + Math.round(acc) + '%' +
+            (wrongCount ? ' · 错选 ' + wrongCount + ' 次' : '') + ' · 点击或按空格重来',
+            'yellow'
+        );
+        RL.sound.play('win');
+    }
 
     RL.onActivate(function () {
         if (cooling) return;

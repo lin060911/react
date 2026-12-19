@@ -1,6 +1,7 @@
 /* ============================================================
-   balls.js — 定位反应测试（在多个符号中点击唯一的 ⨁）
-   计时规则：以「本组符号真正绘制到屏幕」的那一帧为起点。
+   balls.js — 定位反应测试 V2（在多个符号中点击唯一的 ◉）
+   V2：渐进难度（符号数量随阶段增加） / pointerdown + 事件时间戳 /
+       帧级起点 / 评级 / 每轮柱状明细 / 误点统计
    ============================================================ */
 (function () {
     'use strict';
@@ -9,6 +10,8 @@
     var timerEl  = RL.$('timer');
     var flowTip  = RL.Tip(RL.$('flowTip'));
     var progress = RL.$('progress');
+    var barsEl   = RL.$('timeBars');
+    var gradeEl  = RL.$('gradeBadge');
 
     var currentAvgEl     = RL.$('currentAvg');
     var currentFastestEl = RL.$('currentFastest');
@@ -16,19 +19,19 @@
     var bestAvgEl        = RL.$('bestAvg');
 
     var TOTAL_ROUNDS = 15;
-    var MIN_SYMBOLS = 3;
-    var MAX_SYMBOLS = 5;
     var COOLDOWN = 420;
+    var GRADE_CUTS = [400, 520, 680, 850]; // S / A / B / C（平均点击用时）
 
     var sw = RL.Stopwatch(timerEl);
 
     var playing = false;
-    var armed = false;        // 本组符号已上屏，处于可测量状态
     var cooling = false;
     var ended = false;
     var round = 0;
+    var wrongClicks = 0;
     var times = [];
-    var pending = null;   // 待执行的下一步定时器
+    var pending = null;
+    var rafId = 0;
 
     var bestAvg = RL.store.get('balls.avg', 'reactionBestAvg');
 
@@ -36,15 +39,24 @@
     function renderCurrent() {
         currentAvgEl.textContent = RL.fmtMs(RL.avg(times));
         currentFastestEl.textContent = RL.fmtMs(RL.min(times));
-        currentCountEl.textContent = times.length + ' / ' + TOTAL_ROUNDS;
+        currentCountEl.textContent = round + ' / ' + TOTAL_ROUNDS;
+        RL.bars(barsEl, times);
     }
 
     function renderBest() { bestAvgEl.textContent = RL.fmtMs(bestAvg); }
 
-    /* 符号尺寸跟着舞台一起放大（舞台现在占屏幕大部分高度） */
     function symbolSize() {
-        var w = box.clientWidth || 1180;
-        return Math.round(Math.max(52, Math.min(118, w / 11)));
+        var w = box.clientWidth;
+        if (w < 380) return 44;
+        if (w < 620) return 60;
+        return 84;
+    }
+
+    /* 渐进难度：前 5 组 3-4 个，中 5 组 3-5 个，后 5 组 4-5 个 */
+    function symbolsForRound() {
+        if (round < 5) return RL.randInt(3, 4);
+        if (round < 10) return RL.randInt(3, 5);
+        return RL.randInt(4, 5);
     }
 
     /* ---------- 一轮 ---------- */
@@ -54,57 +66,48 @@
     }
 
     function showRound() {
-        if (!playing) return;
-        clearStage();
-        armed = false;
-        sw.reset();
+        if (!playing || ended) return;
+        /* 在下一帧内一次性完成：清场 → 放置符号 → 放开点击 → 以该帧时间戳起表。
+           保证符号出现与计时起点严格同帧，且此前不会提前可见。 */
+        cancelAnimationFrame(rafId);
+        rafId = RL.onFrame(function (ts) {
+            if (!playing || ended) return;
+            clearStage();
 
-        var size = symbolSize();
-        var count = RL.randInt(MIN_SYMBOLS, MAX_SYMBOLS);
-        var correctIndex = RL.randInt(0, count - 1);
-        var pts = RL.scatter(box, count, size);
+            var size = symbolSize();
+            var count = symbolsForRound();
+            var correctIndex = RL.randInt(0, count - 1);
+            var pts = RL.scatter(box, count, size);
 
-        progress.textContent = '第 ' + (round + 1) + ' / ' + TOTAL_ROUNDS + ' 组 · 符号 ' + count + ' 个';
+            progress.textContent = '第 ' + (round + 1) + ' / ' + TOTAL_ROUNDS + ' 组 · 符号 ' + count + ' 个';
 
-        for (var i = 0; i < count; i++) {
-            var isCorrect = (i === correctIndex);
-            var node = document.createElement('div');
-            node.className = 'symbol';
-            node.dataset.correct = isCorrect ? 'true' : 'false';
-            node.style.width = size + 'px';
-            node.style.height = size + 'px';
-            node.style.left = pts[i].x + 'px';
-            node.style.top = pts[i].y + 'px';
-            node.style.fontSize = Math.round(size * 1.2) + 'px';
-            /* ⨁（正确）/ ⨂（干扰）：U+2A01 / U+2A02。
-               用内层 span 承载字形，方便 CSS 做垂直微调（见 .symbol > span）。 */
-            var glyph = document.createElement('span');
-            glyph.textContent = isCorrect ? '⨁' : '⨂';
-            node.appendChild(glyph);
-            node.addEventListener('click', onSymbolClick);
-            node.addEventListener('touchstart', function (e) {
-                e.preventDefault();
-                onSymbolClick.call(this, e);
-            }, { passive: false });
-            /* 直接插入即可见：不使用淡入 / 缩放动画，避免影响反应计时 */
-            box.appendChild(node);
-        }
+            for (var i = 0; i < count; i++) {
+                var isCorrect = (i === correctIndex);
+                var node = document.createElement('div');
+                node.className = 'symbol';
+                node.dataset.correct = isCorrect ? 'true' : 'false';
+                node.style.width = size + 'px';
+                node.style.height = size + 'px';
+                node.style.left = pts[i].x + 'px';
+                node.style.top = pts[i].y + 'px';
+                node.style.fontSize = Math.round(size * 0.66) + 'px';
+                node.textContent = isCorrect ? '◉' : '◯';
+                node.addEventListener('pointerdown', onSymbolClick);
+                box.appendChild(node);
+            }
 
-        /* 关键：起点取「符号已上屏」那一帧的时间戳 */
-        RL.afterPaint(function (ts) {
-            if (!playing || ended || armed) return;
-            armed = true;
-            sw.mark(ts || performance.now());
+            cooling = false;
+            sw.start(ts);
         });
     }
 
     function onSymbolClick(e) {
         e.stopPropagation();
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (!playing || cooling || ended) return;
-        if (!armed) return;                 // 未上屏的点击不计入成绩
+        cooling = true;
 
-        var cost = sw.stop();
-        armed = false;
+        var cost = sw.stop(RL.eventTime(e));
         var isCorrect = this.dataset.correct === 'true';
 
         var nodes = box.querySelectorAll('.symbol');
@@ -117,73 +120,59 @@
             round++;
             renderCurrent();
             flowTip('正确！用时 ' + cost + ' ms', 'green');
-            if (round >= TOTAL_ROUNDS) { cooling = true; pending = setTimeout(finish, COOLDOWN); return; }
-            cooldown(function () { showRound(); });
+            RL.sound.play('ok');
+            if (round >= TOTAL_ROUNDS) {
+                pending = setTimeout(finish, COOLDOWN);
+                return;
+            }
+            pending = setTimeout(showRound, COOLDOWN);
         } else {
-            flowTip('点错了，本组重来', 'red');
-            cooldown(function () { showRound(); });
+            wrongClicks++;
+            flowTip('点错了，本组重来（已点错 ' + wrongClicks + ' 次）', 'red');
+            RL.sound.play('fail');
+            pending = setTimeout(showRound, COOLDOWN);
         }
-    }
-
-    function cooldown(next) {
-        cooling = true;
-        pending = setTimeout(function () {
-            cooling = false;
-            next();
-        }, COOLDOWN);
     }
 
     /* ---------- 流程 ---------- */
     function startGame() {
         clearTimeout(pending);
+        cancelAnimationFrame(rafId);
         playing = true;
-        armed = false;
         ended = false;
-        cooling = false;
+        cooling = true;
         round = 0;
+        wrongClicks = 0;
         times = [];
-        sw.reset();
         renderCurrent();
+        RL.renderGrade(gradeEl, null);
         clearStage();
-        flowTip('测试开始！寻找并点击 ⨁', 'yellow');
+        flowTip('测试开始！寻找并点击 ◉', 'yellow');
         progress.textContent = '';
         pending = setTimeout(showRound, 420);
     }
 
-    function abort(reason) {
-        clearTimeout(pending);
-        playing = false;
-        armed = false;
-        cooling = false;
-        ended = true;
-        sw.reset();
-        clearStage();
-        progress.textContent = '';
-        flowTip(reason + ' · 按空格或点击屏幕重新开始', 'red');
-    }
-
     function finish() {
         playing = false;
-        armed = false;
         ended = true;
-        cooling = false;      // 必须解锁，否则结束后点击 / 空格永远无法重开
+        cooling = false;
         clearStage();
         sw.reset();
 
-        var a = RL.avg(times);
-        bestAvg = RL.betterLower(bestAvg, a);
+        var st = RL.stats(times);
+        bestAvg = RL.betterLower(bestAvg, st.avg);
         RL.store.set('balls.avg', Math.round(bestAvg));
         renderBest();
+        RL.renderGrade(gradeEl, RL.grade(st.avg, GRADE_CUTS));
 
-        progress.textContent = '测试完成 · 共 ' + TOTAL_ROUNDS + ' 组';
-        flowTip('测试结束！平均 ' + Math.round(a) + ' ms · 按空格或点击屏幕重来', 'yellow');
+        progress.textContent = '测试完成 · 共 ' + TOTAL_ROUNDS + ' 组' + (wrongClicks ? ' · 点错 ' + wrongClicks + ' 次' : '');
+        flowTip(
+            '测试结束！平均 ' + Math.round(st.avg) + ' ms · 最快 ' + Math.round(st.min) + ' ms' +
+            (wrongClicks ? ' · 点错 ' + wrongClicks + ' 次' : '') + ' · 点击或按空格重来',
+            'yellow'
+        );
+        RL.sound.play('win');
     }
-
-    /* ---------- 失焦保护 ---------- */
-    RL.onFocusLost(function () {
-        if (!playing && !cooling) return;
-        abort('检测到切换窗口 · 本次作废');
-    });
 
     RL.onActivate(function () {
         if (cooling) return;

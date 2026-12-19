@@ -2,14 +2,10 @@
  * 1game · 统一样式
  * 设计语言：深色玻璃拟态 + 绿色点缀 + 克制的微动效
  *
- * 【准确性约束】
- * 1. 测试页（body.test-page）上所有 transition / animation 时长归零，
- *    见下方 .test-page 规则，测试过程中不存在任何渐变噪声。
- * 2. 被测部件（反应圆 / 信号灯 / 目标球 / 符号 / 图形 / 箭头）另外显式
- *    声明 transition: none。
- * 3. 提示、计时、进度位于舞台内的绝对定位固定槽位，高度固定，
- *    文字变化不会引起重排，舞台高度也固定。
- * 过渡效果仅保留在首页导航卡、按钮、开关等非测试交互元素上。
+ * 【准确性约束】所有被测部件（反应圆 / 信号灯 / 目标球 / 符号 /
+ * 图形 / 箭头）一律禁用 transition 与 animation：状态切换瞬时生效，
+ * 不出现淡入、缩放、位移动画，避免视觉渐变引入的反应时间误差。
+ * 过渡效果仅保留在导航卡、按钮、开关等非测试交互元素上。
  * ============================================================= */
 
 :root {
@@ -51,25 +47,6 @@
 
 html, body { min-height: 100%; }
 
-/* 【静态化】测试页：所有装饰动效一律关闭。
-   方式是在测试页根元素（body.test-page）上把 transition / animation
-   的时长压到 0，这样既覆盖了本文件里的所有规则，也覆盖任何后续新增
-   的动效，不需要逐个选择器去追。首页（body 无此类名）完全不受影响。
-   !important 在层叠中优先于选择器权重，所以能压过后面声明的
-   .back-link / .btn / .key / .slider 等过渡。 */
-.test-page,
-.test-page::before,
-.test-page::after,
-.test-page *,
-.test-page *::before,
-.test-page *::after {
-  transition-duration: 0s !important;
-  transition-delay: 0s !important;
-  animation-duration: 0s !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-}
-
 body {
   min-height: 100vh;
   padding: 28px 14px 40px;
@@ -89,7 +66,6 @@ body {
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
-  overflow-anchor: none;
 }
 
 /* 细网格底纹 */
@@ -162,71 +138,41 @@ body > * { position: relative; z-index: 1; }
   flex-direction: column;
   align-items: center;
   width: 100%;
-  max-width: 1180px;
+  max-width: 1000px;
 }
 
-/* ---------------- 舞台 ----------------
-   舞台是页面主体：固定高度（不随文字长短变化），因此测量期间
-   不会发生重排。所有提示、计时、进度都放在舞台内部的固定槽位里，
-   它们的变化不会推动舞台或任何被测元素。 */
+/* ---------------- 舞台 ---------------- */
 .stage {
   position: relative;
   width: 100%;
-  max-width: 1180px;
-  height: var(--stage-h, clamp(400px, 72vh, 820px));
+  max-width: 880px;
+  height: clamp(300px, 46vh, 440px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 60px 22px 52px;
+  padding: 26px 22px;
   border-radius: var(--radius-lg);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  backdrop-filter: blur(10px);
   overflow: hidden;
-  contain: layout paint;
 }
 
-/* 舞台内的固定槽位：上下各一条，绝对定位，不参与文档流 */
-.stage-top,
-.stage-bottom {
+.stage > .timer {
   position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px 16px;
-  padding: 0 16px;
-  pointer-events: none;
-  z-index: 4;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  background: rgba(0, 0, 0, .42);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
 }
-.stage-top {
-  top: 6px;
-  height: 48px;
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-.stage-bottom {
-  bottom: 10px;
-  height: 30px;
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-.stage-top > *,
-.stage-bottom > * { margin: 0 !important; min-width: 0; flex: 0 1 auto; }
-.stage-bottom .progress { line-height: 30px; }
-.stage-bottom .flow-tip { line-height: 30px; }
 
-/* 运算测试：左右分栏（本容器自带 padding:0，固定槽位直接贴住舞台边缘） */
+/* 运算测试：左右分栏 */
 .stage-calc { display: flex; flex-direction: row; align-items: stretch; padding: 0; }
-.stage.stage-calc > .stage-top { top: 6px; }
-.stage.stage-calc > .stage-bottom { bottom: 10px; }
-/* 提高优先级覆盖下方 .calc-col 的通用内边距，给上下固定槽位让位 */
-.stage-calc > .calc-col { padding: 60px 18px 48px; }
 .calc-col {
   flex: 1;
   display: flex;
@@ -253,7 +199,7 @@ body > * { position: relative; z-index: 1; }
 .feedback {
   position: absolute;
   left: 50%;
-  bottom: 46px;
+  bottom: 14px;
   transform: translateX(-50%);
   font-size: 20px;
   font-weight: 800;
@@ -261,10 +207,8 @@ body > * { position: relative; z-index: 1; }
   z-index: 10;
 }
 
-/* 头线测试：横向大舞台。
-   保留「一条水平头线」的语义，所以不给到 72vh，但仍显著放大到
-   约四成屏高，让有效可点区域接近其他测试的量级。 */
-.stage-line { height: var(--stage-line-h, clamp(220px, 42vh, 460px)); padding: 0; }
+/* 头线测试：横向舞台 */
+.stage-line { max-width: 1480px; height: clamp(96px, 14vh, 132px); padding: 0; }
 .head-line {
   position: absolute;
   left: 0; right: 0; top: 50%;
@@ -274,82 +218,56 @@ body > * { position: relative; z-index: 1; }
   z-index: 1;
 }
 
-/* F1：信号灯舞台（高度固定，结果文字长短不影响布局） */
-.stage-f1 { padding: 30px 22px; }
-/* F1 的成绩由中间的大字结果呈现，槽位里的实时读秒一律不显示，
-   避免与结果行争抢同一条固定槽位 */
-.stage-f1 .timer { display: none; }
-.light-row { display: flex; gap: clamp(14px, 2.2vw, 30px); }
+/* F1：信号灯舞台 */
+.stage-f1 { height: auto; padding: 30px 22px; }
+.light-row { display: flex; gap: 16px; }
 .logo { max-width: 260px; height: auto; margin-bottom: 6px; opacity: .95; }
 .result-big {
-  height: 46px;
-  line-height: 46px;
+  min-height: 44px;
   font-size: clamp(26px, 5vw, 40px);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: 1px;
   text-align: center;
-  white-space: nowrap;
 }
-/* 结果行放在舞台内固定槽位，文字再长也不会改变舞台高度 */
-.stage-f1 .result-big { max-width: none; }
-.best-line {
-  margin-top: 10px;
-  font-size: 15px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-warning);
+.best-line { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-warning); }
+
+/* ---------------- HUD ---------------- */
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 18px;
+  min-height: 30px;
 }
 
-/* ---------------- 舞台内提示与读数 ---------------- */
-
-/* 提示条：固定行高、单行省略。文字长短变化不会改变高度，
-   因此不会把舞台或被测元素推来推去。 */
 .flow-tip {
-  max-width: 100%;
-  font-size: 15px;
+  margin: 6px 0 2px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.6;
   text-align: center;
   letter-spacing: .5px;
   color: #dce6f5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
+.flow-tip:empty { min-height: 0; margin: 0; }
 
-/* 计时读数：用 visibility 切换可见性。
-   它始终占位，所以显隐不会引发任何重排。
-   数值用等宽字形，读秒时宽度不会抖动。 */
 .timer {
-  padding: 3px 13px;
   font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral);
-  background: rgba(0, 0, 0, .42);
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  visibility: hidden;
+  opacity: 0;
 }
-.timer.visible { visibility: visible; }
+.timer.visible { opacity: 1; }
 
 .progress {
+  min-height: 22px;
   font-size: 14px;
   font-weight: 600;
   color: var(--color-neutral);
   text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-/* 舞台外的辅助说明行 */
-.help-line {
-  margin-top: 8px;
-  font-size: 12.5px;
-  color: #7d8798;
-  text-align: center;
-  letter-spacing: .5px;
 }
 
 /* ---------------- 按钮 ---------------- */
@@ -393,7 +311,7 @@ body > * { position: relative; z-index: 1; }
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background .16s ease;
+  transition: none;
 }
 .key:hover { background: rgba(255, 255, 255, .16); }
 .key.key-wide { grid-column: 2; }
@@ -405,7 +323,7 @@ body > * { position: relative; z-index: 1; }
   align-items: center;
   justify-content: center;
   gap: 12px 24px;
-  margin-top: 14px;
+  margin-top: 10px;
   padding: 10px 22px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -444,8 +362,8 @@ body > * { position: relative; z-index: 1; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--gap-md);
   width: 100%;
-  max-width: 1180px;
-  margin: 14px 0 6px;
+  max-width: 880px;
+  margin: 12px 0 6px;
 }
 
 .stats-group {
@@ -489,8 +407,8 @@ body > * { position: relative; z-index: 1; }
 /* ---------------- 规则卡 ---------------- */
 .rule-card {
   width: 100%;
-  max-width: 1180px;
-  margin-top: 16px;
+  max-width: 720px;
+  margin-top: 18px;
   border-radius: var(--radius-md);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -533,6 +451,12 @@ body > * { position: relative; z-index: 1; }
 /* =============================================================
  * 被测部件：全部禁用动画与过渡，状态切换瞬时完成
  * ============================================================= */
+/* 兜底：任何情况下都不允许被测部件出现过渡 / 关键帧动画 */
+.reaction-circle, .stimulus-circle, .f1-light, .symbol,
+.shape, .target-ball, .arrow, .timer {
+  animation: none !important;
+  transition: none !important;
+}
 
 /* 基础反应 / 运算反应：反应圆 */
 .reaction-circle {
@@ -611,27 +535,10 @@ body > * { position: relative; z-index: 1; }
   border: 3px solid rgba(255, 255, 255, .28);
   box-shadow: 0 0 18px rgba(255, 255, 255, .08);
   cursor: pointer;
-  /* ⨁ U+2A01 / ⨂ U+2A02 属于 N 元运算符区，字体覆盖不如 ⊙ 一类常见，
-     这里显式给出支持它的字体栈，避免落到某个字形缺失的回退字体上。 */
-  font-family: 'Segoe UI Symbol', 'Cambria Math', 'STIX Two Math', 'Symbola',
-               'DejaVu Sans', 'Noto Sans Symbols 2', var(--font-main);
-  /* line-height:0 让行盒的 strut 高度归零，弹性居中于是作用在字形自身，
-     而不是字体的 em 盒上——这正是这两个字号偏下的字形对不齐圆框中心的原因。
-     若在你的机器上仍略有偏移，微调下面这个变量即可：
-     负值上移，正值下移。 */
-  --symbol-nudge: -0.06em;
-  line-height: 0;
+  line-height: 1;
   transform: translate(-50%, -50%);
   z-index: 2;
   transition: none;
-}
-.symbol > span {
-  display: block;
-  /* 必须在内层也保持 line-height:0，否则 span 自己的行盒会把
-     em 盒高度重新带回来，前面的归零就白做了。
-     行盒高度为 0 时，弹性居中作用在字形自身；再叠加下面的微调位移。 */
-  line-height: 0;
-  transform: translateY(var(--symbol-nudge));
 }
 .symbol.correct { background: rgba(0, 255, 136, .22); border-color: var(--color-accent); box-shadow: 0 0 22px rgba(0, 255, 136, .7); z-index: 9; }
 .symbol.wrong   { background: rgba(255, 107, 107, .22); border-color: var(--color-error); box-shadow: 0 0 22px rgba(255, 107, 107, .6); }
@@ -660,8 +567,8 @@ body > * { position: relative; z-index: 1; }
 .target-ball {
   position: absolute;
   top: 50%;
-  width: var(--ball, 38px);
-  height: var(--ball, 38px);
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: #ffeb3c;
   border: 4px solid var(--color-accent);
@@ -672,10 +579,6 @@ body > * { position: relative; z-index: 1; }
   transition: none;
 }
 .target-ball.hidden { display: none; }
-
-/* 舞台内固定槽位里的元素不参与点击 */
-.stage-top > *,
-.stage-bottom > * { pointer-events: none; }
 
 /* 箭头反应：箭头 */
 .arrow {
@@ -714,6 +617,11 @@ body > * { position: relative; z-index: 1; }
   margin-top: 18px;
 }
 .nav-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
@@ -723,6 +631,7 @@ body > * { position: relative; z-index: 1; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background .2s ease;
 }
+.nav-card:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 .nav-card:hover {
   transform: translateY(-4px);
   box-shadow: 0 10px 26px rgba(0, 255, 136, .22);
@@ -780,61 +689,328 @@ body > * { position: relative; z-index: 1; }
 .hidden { display: none !important; }
 
 /* ---------------- 响应式 ---------------- */
-
-/* 测试页留白收紧，把纵向空间尽量让给舞台；
-   预留滚动条槽位，避免内容增减时页面横向跳动。 */
-.test-page {
-  padding: 18px 12px 30px;
-  scrollbar-gutter: stable;
-}
-.test-page .page-head { margin-bottom: 8px; }
-.test-page .title { font-size: clamp(20px, 3.4vw, 28px); letter-spacing: 2px; }
-.test-page .subtitle { margin: 4px 0 2px; font-size: 11px; letter-spacing: 3px; }
-
 @media (max-width: 1024px) {
-  .stage { --stage-h: clamp(380px, 70vh, 640px); height: var(--stage-h); padding: 62px 20px 54px; }
-  .stage-line { --stage-line-h: clamp(200px, 40vh, 400px); height: var(--stage-line-h); padding: 0; }
+  .stage { height: clamp(280px, 44vh, 380px); }
   .reaction-circle, .stimulus-circle { width: 210px; height: 210px; font-size: 18px; }
   .arrow { width: 170px; height: 170px; font-size: 66px; }
-  .target-ball { --ball: clamp(30px, 4.4vh, 42px); }
-  .result-container { max-width: 100%; }
-  .f1-light { width: 50px; height: 50px; }
-  .logo { max-width: 200px; }
+  .target-ball { width: 30px; height: 30px; }
+  .result-container { max-width: 720px; }
 }
 
 @media (max-width: 700px) {
+  .stage-calc { flex-direction: column; height: auto; }
   .calc-col + .calc-col { border-left: 0; border-top: 1px solid var(--border-subtle); }
   .stage-calc .reaction-circle { width: 180px; height: 180px; }
-  .stage { --stage-h: clamp(380px, 68vh, 560px); height: var(--stage-h); }
-  .stage-line { --stage-line-h: clamp(180px, 38vh, 320px); height: var(--stage-line-h); }
 }
 
 @media (max-width: 600px) {
   body { padding: 20px 12px 32px; }
-  .test-page { padding: 14px 10px 26px; }
   .back-link { top: 10px; left: 10px; }
   .title { letter-spacing: 1px; }
-  .stage { --stage-h: clamp(320px, 64vh, 500px); height: var(--stage-h); padding: 58px 12px 50px; }
-  .stage-line { --stage-line-h: clamp(170px, 36vh, 280px); height: var(--stage-line-h); padding: 0; }
+  .stage { height: clamp(240px, 40vh, 310px); padding: 18px 14px; }
   .reaction-circle, .stimulus-circle { width: 165px; height: 165px; font-size: 16px; }
   .arrow { width: 140px; height: 140px; font-size: 54px; border-width: 8px; }
-  .target-ball { --ball: 30px; border-width: 3px; }
+  .target-ball { width: 26px; height: 26px; border-width: 3px; }
   .result-container { grid-template-columns: minmax(0, 1fr); }
   .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-value { font-size: 17px; }
   .nav-container { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
   .nav-icon { font-size: 34px; }
-  .logo { max-width: 130px; }
+  .logo { max-width: 150px; }
   .f1-light { width: 42px; height: 42px; }
   .light-row { gap: 11px; }
   .mode-bar { padding: 8px 16px; gap: 8px 14px; border-radius: var(--radius-md); }
-  .stage-bottom .flow-tip { font-size: 13px; }
-  .stage-bottom .progress { font-size: 12px; }
 }
 
-/* 窄屏下运算测试改为上下分栏，高度由内容决定（必须放在所有
-   .stage 高度规则之后声明，否则会被固定高度覆盖） */
-@media (max-width: 700px) {
-  .stage.stage-calc { flex-direction: column; height: auto; }
-  .stage.stage-calc > .calc-col { padding: 60px 18px 48px; }
+/* =============================================================
+ * V2 新增组件：评级 / 明细轨迹 / 发车记录 / 音效开关 / 首页记录
+ * 均属结果展示与非测试交互，不参与反应计时；被测部件仍保持
+ * transition: none，状态瞬时切换。
+ * ============================================================= */
+
+/* 版本标签 */
+.version-tag {
+  margin-left: 6px;
+  padding: 1px 7px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #0d0f14;
+  background: var(--color-accent);
+  border-radius: 999px;
+}
+
+/* 首页：收录统计 */
+.home-summary {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+.summary-pill {
+  padding: 5px 14px;
+  font-size: 12.5px;
+  color: var(--color-neutral);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+}
+.summary-pill b {
+  color: var(--color-accent);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 首页：卡片最佳成绩 */
+.nav-card .nav-desc { margin-bottom: 12px; }
+.nav-best {
+  margin-top: auto;
+  max-width: 100%;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-warning);
+  background: rgba(255, 212, 94, 0.1);
+  border: 1px solid rgba(255, 212, 94, 0.35);
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background .2s ease, border-color .2s ease;
+}
+.nav-best.is-empty {
+  color: #7d8796;
+  background: rgba(255, 255, 255, .03);
+  border-color: var(--border-subtle);
+  font-weight: 600;
+}
+.nav-card:hover .nav-best:not(.is-empty) {
+  background: rgba(255, 212, 94, 0.18);
+  border-color: rgba(255, 212, 94, 0.55);
+}
+
+/* 评级徽标 */
+.grade {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 2px 10px 2px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  vertical-align: middle;
+  color: var(--color-neutral);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.grade:empty { display: none; }
+.grade b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, .14);
+}
+.grade-yellow {
+  color: var(--color-warning);
+  background: rgba(255, 212, 94, .1);
+  border-color: rgba(255, 212, 94, .42);
+}
+.grade-yellow b { color: #1d1502; background: var(--color-warning); }
+.grade-green {
+  color: var(--color-accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.grade-green b { color: #04220f; background: var(--color-accent); }
+.grade-blue {
+  color: #8fb8ff;
+  background: rgba(91, 156, 255, .12);
+  border-color: rgba(91, 156, 255, .45);
+}
+.grade-blue b { color: #041028; background: #5b9cff; }
+.grade-orange {
+  color: #ffab4d;
+  background: rgba(255, 171, 77, .1);
+  border-color: rgba(255, 171, 77, .45);
+}
+.grade-orange b { color: #241202; background: #ffab4d; }
+.grade-gray {
+  color: var(--color-neutral);
+  background: rgba(255, 255, 255, .05);
+  border-color: var(--border-subtle);
+}
+.grade-gray b { color: #f2f5fa; background: #6b7480; }
+
+.stats-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* F1：评级行 */
+.grade-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+}
+.grade-line .grade { margin-left: 0; font-size: 12.5px; }
+
+/* 明细区：柱状条 / 圆点轨迹 / 发车记录 */
+.detail { margin-top: 10px; }
+.detail:empty { display: none; }
+.detail-dots { display: flex; justify-content: center; }
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 46px;
+  padding: 6px 8px 4px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, .18);
+  border: 1px solid var(--border-subtle);
+}
+.bar {
+  flex: 1 1 0;
+  min-width: 4px;
+  max-width: 34px;
+  border-radius: 4px 4px 2px 2px;
+  background: rgba(0, 255, 136, .26);
+}
+.bar.is-best {
+  background: var(--color-accent);
+  box-shadow: 0 0 12px rgba(0, 255, 136, .45);
+}
+.bar.is-slow { background: rgba(255, 212, 94, .38); }
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .1);
+  border: 1px solid var(--border-subtle);
+}
+.dot-ok {
+  background: var(--color-accent);
+  border-color: rgba(0, 255, 136, .7);
+  box-shadow: 0 0 8px rgba(0, 255, 136, .4);
+}
+.dot-bad {
+  background: var(--color-error);
+  border-color: rgba(255, 107, 107, .7);
+  box-shadow: 0 0 8px rgba(255, 107, 107, .35);
+}
+.dot-miss {
+  background: var(--color-warning);
+  border-color: rgba(255, 212, 94, .7);
+  box-shadow: 0 0 8px rgba(255, 212, 94, .3);
+}
+.dot-hold {
+  background: #5b9cff;
+  border-color: rgba(91, 156, 255, .75);
+  box-shadow: 0 0 8px rgba(91, 156, 255, .35);
+}
+.dot-pending {
+  background: rgba(255, 255, 255, .04);
+  border-style: dashed;
+}
+
+.run-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 560px;
+}
+.run-chip {
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral);
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+}
+.run-chip.is-ok {
+  color: var(--color-accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.run-chip.is-foul {
+  color: var(--color-error);
+  background: var(--error-soft);
+  border-color: rgba(255, 107, 107, .5);
+}
+.run-chip.is-invalid {
+  color: var(--color-warning);
+  background: rgba(255, 212, 94, .1);
+  border-color: rgba(255, 212, 94, .5);
+}
+#f1History { display: flex; justify-content: center; }
+#f1History:empty { display: none; }
+
+/* 全局音效开关 */
+.sound-toggle {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-neutral);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: color .2s, border-color .2s, background .2s;
+}
+.sound-toggle:hover {
+  color: #fff;
+  border-color: var(--border-medium);
+  background: rgba(255, 255, 255, .08);
+}
+.sound-toggle.is-on {
+  color: var(--color-accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.sound-toggle:not(.is-on) .wave { opacity: 0; }
+.sound-toggle.is-on .mute-line { opacity: 0; }
+.sound-label { letter-spacing: 1px; }
+
+@media (max-width: 600px) {
+  .sound-toggle { top: 10px; right: 10px; padding: 5px 10px; }
+  .sound-label { display: none; }
+  .nav-card { padding: 20px 10px; }
+  .nav-card .nav-desc { margin-bottom: 10px; }
+  .nav-best { font-size: 11px; padding: 3px 9px; }
+  .bars { height: 40px; }
 }
