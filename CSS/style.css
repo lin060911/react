@@ -542,26 +542,65 @@ body > * { position: relative; z-index: 1; }
 }
 .symbol.correct { background: rgba(0, 255, 136, .22); border-color: var(--color-accent); box-shadow: 0 0 22px rgba(0, 255, 136, .7); z-index: 9; }
 .symbol.wrong   { background: rgba(255, 107, 107, .22); border-color: var(--color-error); box-shadow: 0 0 22px rgba(255, 107, 107, .6); }
+/* 内芯：正确 = 实心圆点，干扰 = 空心圆环；外圈与底色完全一致，仅内芯填充不同 */
+.symbol-core {
+  display: block;
+  width: 42%;
+  height: 42%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.symbol[data-correct="true"] .symbol-core {
+  background: #eaf1fb;
+}
+.symbol[data-correct="false"] .symbol-core {
+  background: transparent;
+  border: 4px solid #eaf1fb;
+}
 
-/* 辨别反应：图形 */
+/* 辨别反应：图形（统一 SVG 画布 0..100，所有图形视觉边界居中且尽量等大） */
 .shape {
   position: absolute;
-  cursor: pointer;
   transform: translate(-50%, -50%);
   z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 命中区为整个外接方框（所有图形等大），不再只认 SVG 着色像素：
+     月牙、闪电、星形等细窄图形同样容易点中 */
+  pointer-events: auto;
+  cursor: pointer;
   transition: none;
+  animation: none;
+  -webkit-tap-highlight-color: transparent;
 }
-.shape.correct { box-shadow: 0 0 0 3px var(--color-accent), 0 0 22px rgba(0, 255, 136, .7); }
-.shape.wrong   { box-shadow: 0 0 0 3px var(--color-error), 0 0 22px rgba(255, 107, 107, .6); }
-.shape-circle    { border-radius: 50%; }
-.shape-square    { border-radius: 4px; }
-.shape-triangle  { width: 0; height: 0; border-left: 40px solid transparent; border-right: 40px solid transparent; border-bottom: 69px solid; background: transparent !important; }
-.shape-diamond   { transform: translate(-50%, -50%) rotate(45deg); border-radius: 6px; }
-.shape-ring      { border-radius: 50%; border-style: solid; background-color: transparent !important; }
-.shape-pentagon  { clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%); }
-.shape-hexagon   { clip-path: polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%); }
-.shape-four-star { clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%); }
-.shape-five-star { clip-path: polygon(50% 0%, 64% 38%, 100% 38%, 73% 62%, 82% 100%, 50% 76%, 18% 100%, 27% 62%, 0% 38%, 36% 38%); }
+.shape svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.shape path {
+  pointer-events: none;
+  cursor: pointer;
+  stroke: transparent;
+  stroke-width: 0;
+}
+.shape.correct svg { filter: drop-shadow(0 0 7px rgba(0, 255, 136, .9)); }
+.shape.wrong   svg { filter: drop-shadow(0 0 7px rgba(255, 107, 107, .85)); }
+.shape.correct path {
+  stroke: var(--color-accent);
+  stroke-width: 5px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+}
+.shape.wrong path {
+  stroke: var(--color-error);
+  stroke-width: 5px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+}
 
 /* 头线定位：目标球 */
 .target-ball {
@@ -606,6 +645,15 @@ body > * { position: relative; z-index: 1; }
 .arrow.left  { border-width: 12px 0 12px 12px; border-radius: 50% 0 0 50%; }
 .arrow.right { border-width: 12px 12px 12px 0; border-radius: 0 50% 50% 0; }
 .arrow.hidden { display: none; }
+/* 第 11 次起移除绿色边框视觉提示：回到中性描边，不发光 */
+.arrow.cue-off,
+.arrow.up.cue-off,
+.arrow.down.cue-off,
+.arrow.left.cue-off,
+.arrow.right.cue-off {
+  border-color: var(--border-medium);
+  box-shadow: none;
+}
 
 /* ---------------- 首页导航卡 ---------------- */
 .nav-container {
@@ -1013,4 +1061,84 @@ body > * { position: relative; z-index: 1; }
   .nav-card .nav-desc { margin-bottom: 10px; }
   .nav-best { font-size: 11px; padding: 3px 9px; }
   .bars { height: 40px; }
+}
+
+/* =============================================================
+ * 布局增强：定位测试大舞台 / 头线定位横向拉长 + 竖直居中
+ * 只改布局尺寸，不引入任何过渡或动画
+ * ============================================================= */
+.test-area.is-wide { max-width: 1240px; }
+.stage.stage-aim {
+  max-width: none;
+  height: clamp(360px, 56vh, 560px);
+}
+
+.hs-playfield {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 1760px;
+  min-height: calc(100vh - 256px);
+}
+.hs-playfield .stage-line {
+  max-width: none;
+  width: 100%;
+  height: clamp(120px, 16vh, 170px);
+}
+
+@media (max-width: 1024px) {
+  .stage.stage-aim { height: clamp(320px, 52vh, 460px); }
+  .hs-playfield { min-height: calc(100vh - 220px); }
+}
+
+@media (max-width: 600px) {
+  .test-area.is-wide { max-width: 100%; }
+  .stage.stage-aim { height: clamp(300px, 54vh, 430px); padding: 16px 12px; }
+  .hs-playfield { min-height: calc(100vh - 190px); }
+  .hs-playfield .stage-line { height: clamp(100px, 16vh, 132px); }
+  .symbol[data-correct="false"] .symbol-core { border-width: 3px; }
+}
+
+/* =============================================================
+ * 辨别反应：目标要求提示（先展示要求 → 要求消失 → 图形出现）
+ * 仅一行白色纯文字：不做图形预览、不给颜色染色，避免额外线索
+ * 无过渡 / 无动画，瞬时显隐，避免影响反应计时
+ * ============================================================= */
+.req-prompt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  max-width: 92%;
+  padding: 26px 44px;
+  border-radius: var(--radius-lg);
+  background: rgba(13, 15, 20, 0.86);
+  border: 1px solid var(--border-medium);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+  z-index: 6;
+}
+.req-prompt.show { display: flex; }
+.req-prompt .req-text {
+  color: #fff;
+  font-size: clamp(30px, 4.6vw, 48px);
+  font-weight: 800;
+  letter-spacing: 4px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .req-prompt { padding: 20px 28px; }
+  .req-prompt .req-text { font-size: 30px; letter-spacing: 2px; }
 }

@@ -1,7 +1,8 @@
 /* ============================================================
    arrow.js — 箭头反应测试 V2（方向键 / WASD / 滑动）
    V2：同方向不三连 / 间隔随连击自适应收紧 / 帧级起点 +
-       事件时间戳 / 评级 / 连击圆点轨迹 / 方向错与超时区分
+       事件时间戳 / 评级 / 连击圆点轨迹 / 方向错与超时区分 /
+       前 10 次带绿色边框提示，第 11 次起提示消失，共 50 次
    ============================================================ */
 (function () {
     'use strict';
@@ -33,7 +34,9 @@
     var START_DELAY = 500;
     var SWIPE_THRESHOLD = 24;
     var MAX_SAME_RUN = 2;        // 同一方向最多连续出现 2 次
-    var HIT_CUTS = [15, 10, 6, 3]; // 连击数 S / A / B / C
+    var CUE_ROUNDS = 10;         // 前 10 次箭头带绿色边框提示
+    var TOTAL_ROUNDS = 50;       // 完成 50 次结束
+    var HIT_CUTS = [30, 22, 15, 8]; // 连击数 S / A / B / C
 
     var sw = RL.Stopwatch(timerEl);
 
@@ -58,9 +61,15 @@
     /* ---------- 渲染 ---------- */
     function renderArrow(dir) {
         if (!dir) { arrowEl.className = 'arrow hidden'; arrowEl.textContent = ''; return; }
-        /* 状态瞬时切换：箭头不做淡入 / 缩放过渡 */
-        arrowEl.className = 'arrow ' + dir;
+        /* 状态瞬时切换：箭头不做淡入 / 缩放过渡；第 11 次起去掉绿色边框提示 */
+        var cueOff = times.length >= CUE_ROUNDS;
+        arrowEl.className = 'arrow ' + dir + (cueOff ? ' cue-off' : '');
         arrowEl.textContent = SYMBOLS[dir];
+    }
+
+    function renderProgress() {
+        progress.textContent = '连击 ' + times.length + ' / ' + TOTAL_ROUNDS +
+            (times.length >= CUE_ROUNDS ? ' · 无绿边提示' : '');
     }
 
     function renderCurrent() {
@@ -105,8 +114,8 @@
     function scheduleNext() {
         cooling = true;
         var n = times.length;
-        var lo = Math.max(170, 240 - n * 4);
-        var hi = Math.max(lo + 130, 620 - n * 14);
+        var lo = Math.max(150, 230 - n * 2);
+        var hi = Math.max(lo + 110, 600 - n * 11);
         clearTimeout(nextTimer);
         nextTimer = setTimeout(function () {
             nextTimer = null;
@@ -130,14 +139,14 @@
             if (ended || !playing) return;
             direction = pickDirection();
             renderArrow(direction);
-            flowTip('按对应方向键 · 连击 ' + times.length, 'yellow');
+            flowTip('按对应方向键' + (times.length >= CUE_ROUNDS ? '（无提示）' : ''), 'yellow');
 
             cooling = false;
             sw.start(ts);
             clearTimeout(timeoutTimer);
             timeoutTimer = setTimeout(function () {
                 timeoutTimer = null;
-                finish('超时！600 ms 内未操作', 'miss');
+                finish('超时！600 ms 内未操作', 'miss', false);
             }, TIMEOUT);
         });
     }
@@ -163,7 +172,7 @@
         }, START_DELAY);
     }
 
-    function finish(reason, mark) {
+    function finish(reason, mark, success) {
         playing = false;
         ended = true;
         cooling = false;
@@ -175,9 +184,13 @@
         renderCurrent();
         saveBest();
         RL.renderGrade(gradeEl, RL.grade(times.length, HIT_CUTS, true));
-        progress.textContent = '连击 ' + times.length + ' 次';
-        flowTip(reason + ' · 正确 ' + times.length + ' 次 · 按空格或点击屏幕重来', 'red');
-        RL.sound.play('fail');
+        progress.textContent = '完成 ' + times.length + ' / ' + TOTAL_ROUNDS + ' 次';
+        flowTip(
+            reason + ' · 正确 ' + times.length + ' 次 · ' +
+            (success ? '点击或按空格重来' : '按空格或点击屏幕重来'),
+            success ? 'green' : 'red'
+        );
+        RL.sound.play(success ? 'win' : 'fail');
     }
 
     /* ---------- 作答 ---------- */
@@ -193,13 +206,17 @@
             marks.push('ok');
             direction = '';
             renderCurrent();
-            progress.textContent = '连击 ' + times.length + ' 次';
+            renderProgress();
+            if (times.length >= TOTAL_ROUNDS) {
+                finish('完成全部 ' + TOTAL_ROUNDS + ' 次！', null, true);
+                return;
+            }
             flowTip('正确！' + cost + ' ms · 连击 ' + times.length, 'green');
             RL.sound.play('ok');
             scheduleNext();
         } else {
             marks.push('bad');
-            finish('方向错误！最后用时 ' + cost + ' ms', null);
+            finish('方向错误！最后用时 ' + cost + ' ms', null, false);
         }
     }
 

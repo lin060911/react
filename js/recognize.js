@@ -1,14 +1,17 @@
 /* ============================================================
    recognize.js — 辨别反应测试 V2（按颜色 + 形状锁定目标图形）
-   V2：目标属性袋抽均衡 / 干扰项去重 + 固定混入「同形异色 / 同色异形」
-       易混项 / 渐进数量 / 渐进难度 / 谜底错选时高亮正确项 /
-       准确率与用时轨迹 / 复合评级 / 修复空成绩写入
+   V2：先展示目标要求（约 1.1 秒）→ 要求消失与图形出现同帧发生，
+       以该帧时间戳起表；目标属性袋抽均衡 / 干扰项去重 + 固定混入
+       「同形异色 / 同色异形」易混项 / 渐进数量 / 谜底错选时高亮正确项 /
+       9 色 × 10 种标志性 SVG 图形（统一画布居中、视觉等大）/
+       整框可点 / 准确率与用时轨迹 / 复合评级 / 修复空成绩写入
    ============================================================ */
 (function () {
     'use strict';
 
     var box      = RL.$('gameContainer');
     var timerEl  = RL.$('timer');
+    var reqEl    = RL.$('reqPrompt');
     var flowTip  = RL.Tip(RL.$('flowTip'));
     var progress = RL.$('progress');
     var dotsEl   = RL.$('resultDots');
@@ -22,27 +25,32 @@
     var bestAccuracyEl    = RL.$('bestAccuracy');
 
     var SHAPES = [
-        { name: '圆形', cls: 'shape-circle' },
-        { name: '正方形', cls: 'shape-square' },
-        { name: '三角形', cls: 'shape-triangle' },
-        { name: '菱形', cls: 'shape-diamond' },
-        { name: '圆环', cls: 'shape-ring' },
-        { name: '五边形', cls: 'shape-pentagon' },
-        { name: '六边形', cls: 'shape-hexagon' },
-        { name: '四角星', cls: 'shape-four-star' },
-        { name: '五角星', cls: 'shape-five-star' }
+        { name: '圆形',  path: 'M50 6a44 44 0 1 1 0 88a44 44 0 1 1 0-88Z' },
+        { name: '圆环',  path: 'M50 6a44 44 0 1 1 0 88a44 44 0 1 1 0-88ZM50 25a25 25 0 1 0 0 50a25 25 0 1 0 0-50Z', rule: 'evenodd' },
+        { name: '正方形', path: 'M16 8h68a8 8 0 0 1 8 8v68a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8Z' },
+        { name: '三角形', path: 'M50 6L95 92H5Z' },
+        { name: '菱形',  path: 'M50 5L95 50 50 95 5 50Z' },
+        { name: '五角星', path: 'M50 9.3L61.2 38.9L92.8 40.4L68.1 60.2L76.5 90.7L50 73.3L23.5 90.7L31.9 60.2L7.2 40.4L38.8 38.9Z' },
+        { name: '心形',  path: 'M50 91C24 70 6 54 6 33 6 18 18 7 32 7c8 0 15 4 18 10 3-6 10-10 18-10 14 0 26 11 26 26 0 21-18 37-44 58Z' },
+        { name: '十字',  path: 'M35 6h30v29h29v30H65v29H35V65H6V35h29Z' },
+        { name: '盾牌',  path: 'M50 5L90 18V47c0 24-17 39-40 48C27 86 10 71 10 47V18Z' },
+        { name: '水滴',  path: 'M50 5C50 5 15 38 15 61a35 35 0 0 0 70 0C85 38 50 5 50 5Z' }
     ];
     var COLORS = [
-        { name: '红色', value: '#fd4b4b' },
-        { name: '橙色', value: '#ff8f49' },
-        { name: '黄色', value: '#f4ff57' },
-        { name: '绿色', value: '#3eff48' },
-        { name: '蓝色', value: '#3f88fd' },
-        { name: '白色', value: '#f0f0f0' }
+        { name: '红色', value: '#ff4d4d' },
+        { name: '橙色', value: '#ff9538' },
+        { name: '黄色', value: '#ffe84d' },
+        { name: '绿色', value: '#3ee86b' },
+        { name: '青色', value: '#2fd8e6' },
+        { name: '蓝色', value: '#4b8dff' },
+        { name: '紫色', value: '#b072ff' },
+        { name: '粉色', value: '#ff6fbe' },
+        { name: '白色', value: '#f2f4f8' }
     ];
 
     var TOTAL_ROUNDS = 15;
     var COOLDOWN = 420;
+    var REQ_MS = 1100; // 目标要求展示时长（不参与计时，仅作记忆阶段）
     var GRADE_CUTS = [650, 850, 1100, 1500]; // S / A / B / C（正确时平均用时）
 
     var sw = RL.Stopwatch(timerEl);
@@ -56,6 +64,7 @@
     var hitCount = 0;
     var wrongCount = 0;
     var pending = null;
+    var pendingCount = 0;
     var rafId = 0;
     var target = null;
     var lastTarget = null;
@@ -159,45 +168,78 @@
         for (var i = 0; i < nodes.length; i++) nodes[i].remove();
     }
 
+    /* 统一 0..100 画布的 SVG 图形：所有图形共用同一尺寸方框、视觉居中且等大 */
+    function shapeSvg(shape, color) {
+        return '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+            '<path d="' + shape.path + '" fill="' + color.value + '" fill-rule="' + (shape.rule || 'nonzero') + '"></path>' +
+            '</svg>';
+    }
+
     function buildShape(shape, color, isCorrect) {
         var node = document.createElement('div');
-        node.className = 'shape ' + shape.cls;
+        node.className = 'shape';
         node.dataset.correct = isCorrect ? 'true' : 'false';
+        node.dataset.shape = shape.name;
+        node.dataset.color = color.name;
 
         var size = shapeSize();
-        if (shape.cls === 'shape-triangle') {
-            node.style.borderLeftWidth = (size / 2) + 'px';
-            node.style.borderRightWidth = (size / 2) + 'px';
-            node.style.borderBottomWidth = (size * 0.87) + 'px';
-            node.style.borderBottomColor = color.value;
-        } else if (shape.cls === 'shape-ring') {
-            node.style.width = size + 'px';
-            node.style.height = size + 'px';
-            node.style.borderWidth = Math.max(6, Math.round(size * 0.16)) + 'px';
-            node.style.borderColor = color.value;
-        } else {
-            node.style.width = size + 'px';
-            node.style.height = size + 'px';
-            node.style.backgroundColor = color.value;
-        }
+        node.style.width = size + 'px';
+        node.style.height = size + 'px';
+        node.innerHTML = shapeSvg(shape, color);
         return node;
     }
 
+    /* 要求提示：仅白色纯文字（不展示图形预览 / 不染色），避免额外视觉线索；
+       展示 REQ_MS 后与出题同帧消失 */
+    function renderRequirement(t) {
+        reqEl.innerHTML = '';
+        var text = document.createElement('div');
+        text.className = 'req-text';
+        text.textContent = t.color.name + ' 的 ' + t.shape.name;
+        reqEl.appendChild(text);
+        reqEl.classList.add('show');
+    }
+
+    function hideRequirement() {
+        reqEl.classList.remove('show');
+        reqEl.innerHTML = '';
+    }
+
+    /* 阶段一：展示要求（清场 → 选目标 → 显示要求卡 → 停留 REQ_MS） */
+    function showRequirement() {
+        if (!playing || ended) return;
+        cancelAnimationFrame(rafId);
+        rafId = RL.onFrame(function () {
+            if (!playing || ended) return;
+            clearStage();
+            pendingCount = shapesForRound();
+            pickTarget();
+            renderRequirement(target);
+
+            progress.textContent = '第 ' + (round + 1) + ' / ' + TOTAL_ROUNDS + ' 组 · 记住目标';
+            flowTip('记住目标要求，图形即将出现…', 'imp');
+
+            clearTimeout(pending);
+            pending = setTimeout(showRound, REQ_MS);
+        });
+    }
+
+    /* 阶段二：要求消失 + 图形出现同帧完成，并以该帧时间戳起表 */
     function showRound() {
         if (!playing || ended) return;
-        /* 在下一帧内一次性完成：清场 → 选目标 → 放置图形 → 放开点击 → 以该帧时间戳起表 */
         cancelAnimationFrame(rafId);
         rafId = RL.onFrame(function (ts) {
             if (!playing || ended) return;
+            hideRequirement();
             clearStage();
 
-            var count = shapesForRound();
-            var t = pickTarget();
+            var count = pendingCount;
+            var t = target;
             var items = buildItems(t.color, t.shape, count);
             var size = shapeSize();
             var pts = RL.scatter(box, count, size);
 
-            flowTip('选择 [ ' + t.color.name + ' ] 的 [ ' + t.shape.name + ' ]', 'imp');
+            flowTip('要求已消失，找出刚才的目标图形！', 'yellow');
             progress.textContent = '第 ' + (round + 1) + ' / ' + TOTAL_ROUNDS + ' 组 · 图形 ' + count + ' 个';
 
             for (var i = 0; i < count; i++) {
@@ -249,7 +291,7 @@
         if (round >= TOTAL_ROUNDS) {
             pending = setTimeout(finish, COOLDOWN);
         } else {
-            pending = setTimeout(showRound, COOLDOWN);
+            pending = setTimeout(showRequirement, COOLDOWN);
         }
     }
 
@@ -269,20 +311,23 @@
         lastTarget = null;
         colorBag = RL.makeBag(COLORS);
         shapeBag = RL.makeBag(SHAPES);
+        hideRequirement();
         clearStage();
         renderCurrent();
         RL.dots(dotsEl, []);
         RL.renderGrade(gradeEl, null);
         progress.textContent = '';
-        flowTip('测试开始！寻找目标图形', 'yellow');
+        flowTip('测试开始！先记住目标要求，再找出对应图形', 'yellow');
         RL.sound.play('start');
-        pending = setTimeout(showRound, 420);
+        pending = setTimeout(showRequirement, 420);
     }
 
     function finish() {
+        clearTimeout(pending);
         playing = false;
         ended = true;
         cooling = false;
+        hideRequirement();
         clearStage();
         sw.reset();
 

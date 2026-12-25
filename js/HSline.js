@@ -1,7 +1,7 @@
 /* ============================================================
    HSline.js — 头线定位测试 V2（FPS 头线快速点击）
    V2：连击缩圈（目标球随命中次数缩小） / 出现间隔自适应收窄 /
-       空枪统计 / 帧级起点 + 事件时间戳 / 连击评级 / 用时柱状明细
+       空枪满 10 次立即结算 / 帧级起点 + 事件时间戳 / 连击评级 / 用时柱状明细
    ============================================================ */
 (function () {
     'use strict';
@@ -25,6 +25,7 @@
     var COOLDOWN = 240;
     var EDGE_PAD = 18;
     var START_DELAY = 500;
+    var MISS_LIMIT = 10;          // 空枪满 10 次立即结算
     var HIT_CUTS = [15, 10, 6, 3]; // 连击数 S / A / B / C
 
     var sw = RL.Stopwatch(timerEl);
@@ -51,7 +52,7 @@
         currentCorrectEl.textContent = String(times.length);
         RL.bars(barsEl, times, { limit: 20 });
         progress.textContent = times.length
-            ? ('已命中 ' + times.length + ' 次' + (misses ? ' · 空枪 ' + misses + ' 次' : ''))
+            ? ('已命中 ' + times.length + ' 次 · 空枪 ' + misses + ' / ' + MISS_LIMIT)
             : '';
     }
 
@@ -174,14 +175,21 @@
         ballTimer = setTimeout(showBall, COOLDOWN);
     }
 
-    /* 空枪：小球可见时点空舞台，仅记录不中止 */
+    /* 空枪：小球可见时点空舞台，累计满 10 次立即结算 */
     function onStageDown(e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (!playing || cooling || ended) return;
         if (ball.classList.contains('hidden')) return;
+        /* 阻止本次按下继续冒泡触发「结束后点击重来」，空枪满额时尤其关键 */
+        e.stopPropagation();
         misses++;
-        flowTip('空枪！未命中目标（空枪 ' + misses + ' 次）', 'orange');
-        RL.sound.play('tick');
         renderCurrent();
+        RL.sound.play('tick');
+        if (misses >= MISS_LIMIT) {
+            endGame('空枪满 ' + MISS_LIMIT + ' 次，测试结束');
+            return;
+        }
+        flowTip('空枪！未命中目标（空枪 ' + misses + ' / ' + MISS_LIMIT + '）', 'orange');
     }
 
     ball.addEventListener('pointerdown', hit);

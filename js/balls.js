@@ -1,7 +1,7 @@
 /* ============================================================
-   balls.js — 定位反应测试 V2（在多个符号中点击唯一的 ◉）
-   V2：渐进难度（符号数量随阶段增加） / pointerdown + 事件时间戳 /
-       帧级起点 / 评级 / 每轮柱状明细 / 误点统计
+   balls.js — 定位反应测试 V2（在多个符号中点击内芯实心的唯一目标）
+   V2：渐进数量 / pointerdown + 事件时间戳 / 帧级起点 / 评级 /
+       逐组柱状明细 / 误点统计 / 大舞台 / 内外双圈符号（实心内点 vs 空心内环）
    ============================================================ */
 (function () {
     'use strict';
@@ -49,7 +49,8 @@
         var w = box.clientWidth;
         if (w < 380) return 44;
         if (w < 620) return 60;
-        return 84;
+        if (w < 1000) return 84;
+        return 94;
     }
 
     /* 渐进难度：前 5 组 3-4 个，中 5 组 3-5 个，后 5 组 4-5 个 */
@@ -90,8 +91,10 @@
                 node.style.height = size + 'px';
                 node.style.left = pts[i].x + 'px';
                 node.style.top = pts[i].y + 'px';
-                node.style.fontSize = Math.round(size * 0.66) + 'px';
-                node.textContent = isCorrect ? '◉' : '◯';
+                /* 正确 = 实心内点，干扰 = 空心内环；外圈完全一致，仅内芯填充不同 */
+                var core = document.createElement('i');
+                core.className = 'symbol-core';
+                node.appendChild(core);
                 node.addEventListener('pointerdown', onSymbolClick);
                 box.appendChild(node);
             }
@@ -147,7 +150,7 @@
         renderCurrent();
         RL.renderGrade(gradeEl, null);
         clearStage();
-        flowTip('测试开始！寻找并点击 ◉', 'yellow');
+        flowTip('测试开始！寻找内芯为实心圆点的目标', 'yellow');
         progress.textContent = '';
         pending = setTimeout(showRound, 420);
     }

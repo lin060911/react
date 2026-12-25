@@ -15,27 +15,29 @@
     <p class="subtitle">Headshot Line</p>
 </header>
 
-<div class="test-area">
-    <div class="stage stage-line" id="targetContainer">
-        <div class="head-line"></div>
-        <div class="target-ball hidden" id="targetBall"></div>
-    </div>
-
+<div class="hs-playfield">
     <div class="hud">
         <div class="flow-tip text-gray" id="flowTip">点击屏幕或按空格键开始测试</div>
         <div class="timer" id="timer"></div>
     </div>
 
-    <div class="progress" id="progress"></div>
+    <div class="stage stage-line" id="targetContainer">
+        <div class="head-line"></div>
+        <div class="target-ball hidden" id="targetBall"></div>
+    </div>
 
+    <div class="progress" id="progress"></div>
+</div>
+
+<div class="test-area">
     <details class="rule-card" open>
         <summary>测试规则</summary>
         <div class="rule-body">
             <strong>规则：</strong><br>
-            1. 水平头线上会随机出现小球，命中越多，目标球越小、出现越快<br>
+            1. 加长的水平头线上会随机出现小球，命中越多，目标球越小、出现越快<br>
             2. 快速移动鼠标点击小球，模拟 FPS 头线定位<br>
-            3. 从首次小球出现开始，直到反应超时结束<br>
-            4. 超过 1000 ms 未点击判定为超时；小球可见时点空舞台记为「空枪」<br>
+            3. 从首次小球出现开始，直到反应超时或空枪满 10 次结束<br>
+            4. 超过 1000 ms 未点击判定为超时；小球可见时点空舞台记为「空枪」，<strong>空枪满 10 次立即结算</strong><br>
             5. 最终统计最快 / 平均点击时间、命中次数、命中率与连击评级
         </div>
     </details>
