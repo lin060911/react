@@ -204,7 +204,7 @@
     /* ---------- 统一激活事件（主键按下 / 触摸 / 空格） ----------
        排除链接、按钮、折叠面板、开关、键盘等交互元素，避免误触发；
        采用 pointerdown 取代 click，消除鼠标抬起才触发的偏差。 */
-    var PASSIVE_SELECTOR = 'a, button, summary, input, label, select, textarea, [data-passive], .key';
+    var PASSIVE_SELECTOR = 'a, button, summary, input, label, select, textarea, [data-passive]';
 
     function isPassiveTarget(target) {
         return !!(target && target.closest && target.closest(PASSIVE_SELECTOR));
@@ -512,9 +512,11 @@
                 var rAvg = store.get('recognize.avg', 'discriminationBestAvg');
                 if (acc === null && rAvg === null) return null;
                 return '准确 ' + fmtPct(acc) + ' · ' + fmtMs(rAvg);
-            case 'calcul':
-                v = store.get('calcul.score', 'dualCalcScore');
-                return (v === null || v === '' || Number(v) <= 0) ? null : '最高分 ' + v;
+            case 'sequence':
+                var sAvg = store.get('sequence.avg');
+                var sAcc = store.get('sequence.accuracy');
+                if ((sAvg === null || sAvg === '') && (sAcc === null || sAcc === '')) return null;
+                return '平均 ' + fmtMs(sAvg) + ' · 准确 ' + fmtPct(sAcc);
             default:
                 return null;
         }

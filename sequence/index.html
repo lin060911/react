@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" sizes="32x32" href="../img/sequence.png">
+    <title>序列反应测试</title>
+    <link rel="stylesheet" href="../CSS/style.css">
+</head>
+<body>
+<a class="back-link" href="../index.html">← 返回主页</a>
+
+<header class="page-head">
+    <h1 class="title">序列反应测试</h1>
+    <p class="subtitle">Number Sequence</p>
+</header>
+
+<div class="test-area is-wide">
+    <div class="stage stage-seq" id="gameContainer">
+        <div class="timer" id="timer"></div>
+    </div>
+
+    <div class="hud">
+        <div class="flow-tip text-gray" id="flowTip">点击屏幕或按空格键开始测试</div>
+    </div>
+
+    <div class="progress" id="progress"></div>
+
+    <details class="rule-card" open>
+        <summary>测试规则</summary>
+        <div class="rule-body">
+            <strong>规则：</strong><br>
+            1. 测试区域随机出现 6 个带数字 1 - 6 的圆，位置与数字分布每轮重新打乱<br>
+            2. 按 1 → 2 → 3 → 4 → 5 → 6 的顺序依次点击，点中的圆立即熄灭<br>
+            3. 顺序点错时该圆不会熄灭，记 1 次错点并继续本轮，计时不中断<br>
+            4. 共 5 轮，每轮从 6 个圆出现瞬间开始计时，点到 6 结束该轮<br>
+            5. 成绩为每轮平均用时与点击准确率，并给出综合评级<br>
+            6. <span id="gradeRule">评级以每轮平均用时为准：低于 3000 ms 为 S、低于 3600 ms 为 A、低于 4200 ms 为 B、低于 5000 ms 为 C，其余为 D；准确率低于 95% / 75% 各降一档</span>
+        </div>
+    </details>
+</div>
+
+<div class="result-container">
+    <div class="stats-group">
+        <div class="stats-group-title">本次成绩 <span class="grade" id="gradeBadge"></span></div>
+        <div class="stats cols-3">
+            <div class="stat-item">
+                <span class="stat-label">每轮平均用时</span>
+                <span class="stat-value" id="currentAvg">-- ms</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">点击准确率</span>
+                <span class="stat-value text-orange" id="currentAccuracy">-- %</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">完成轮数</span>
+                <span class="stat-value text-yellow" id="currentCount">0 / 5</span>
+            </div>
+        </div>
+        <div class="detail detail-dots" id="resultDots"></div>
+        <div class="detail" id="timeBars"></div>
+    </div>
+
+    <div class="stats-group">
+        <div class="stats-group-title">最佳成绩</div>
+        <div class="stats cols-2">
+            <div class="stat-item">
+                <span class="stat-label">最佳平均用时</span>
+                <span class="stat-value best" id="bestAvg">-- ms</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">最佳准确率</span>
+                <span class="stat-value best" id="bestAccuracy">-- %</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="../js/common.js"></script>
+<script src="../js/sequence.js"></script>
+</body>
+</html>
