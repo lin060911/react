@@ -3,7 +3,7 @@
  * 设计语言：深色玻璃拟态 + 绿色点缀 + 克制的微动效
  *
  * 【准确性约束】所有被测部件（反应圆 / 信号灯 / 目标球 / 符号 /
- * 图形 / 箭头）一律禁用 transition 与 animation：状态切换瞬时生效，
+ * 图形 / 箭头 / 序列数字圆）一律禁用 transition 与 animation：状态切换瞬时生效，
  * 不出现淡入、缩放、位移动画，避免视觉渐变引入的反应时间误差。
  * 过渡效果仅保留在导航卡、按钮、开关等非测试交互元素上。
  * ============================================================= */
@@ -171,42 +171,6 @@ body > * { position: relative; z-index: 1; }
   border-radius: 999px;
 }
 
-/* 运算测试：左右分栏 */
-.stage-calc { display: flex; flex-direction: row; align-items: stretch; padding: 0; }
-.calc-col {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 18px;
-}
-.calc-col + .calc-col { border-left: 1px solid var(--border-subtle); }
-.equation { font-size: clamp(22px, 3.4vw, 34px); font-weight: 800; font-variant-numeric: tabular-nums; }
-.eq-box {
-  display: inline-block;
-  min-width: 42px;
-  padding: 0 6px;
-  color: var(--color-warning);
-  border: 3px solid var(--color-warning);
-  border-radius: 8px;
-  background: rgba(255, 212, 94, 0.12);
-  text-align: center;
-}
-.hint { font-size: 13px; color: var(--color-neutral); }
-.score-line { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--color-warning); }
-.feedback {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  font-size: 20px;
-  font-weight: 800;
-  pointer-events: none;
-  z-index: 10;
-}
-
 /* 头线测试：横向舞台 */
 .stage-line { max-width: 1480px; height: clamp(96px, 14vh, 132px); padding: 0; }
 .head-line {
@@ -296,25 +260,6 @@ body > * { position: relative; z-index: 1; }
 .btn-ghost:hover { color: #fff; background: rgba(255, 255, 255, .1); }
 
 .action-bar { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
-
-/* 数字键盘 */
-.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 190px; }
-.key {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 54px;
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--color-text);
-  background: rgba(255, 255, 255, .08);
-  border: 1px solid var(--border-medium);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: none;
-}
-.key:hover { background: rgba(255, 255, 255, .16); }
-.key.key-wide { grid-column: 2; }
 
 /* 开关（F1 模式条） */
 .mode-bar {
@@ -458,7 +403,7 @@ body > * { position: relative; z-index: 1; }
   transition: none !important;
 }
 
-/* 基础反应 / 运算反应：反应圆 */
+/* 基础反应：反应圆 */
 .reaction-circle {
   display: flex;
   flex-direction: column;
@@ -479,7 +424,6 @@ body > * { position: relative; z-index: 1; }
   transition: none;
 }
 .reaction-circle .sub { font-size: 13px; font-weight: 600; opacity: .8; }
-.stage-calc .reaction-circle { width: 230px; height: 230px; }
 
 .reaction-circle.wait      { background: var(--info-soft); border-color: rgba(120, 150, 200, .6); }
 .reaction-circle.go        { background: var(--accent-soft); border-color: var(--color-accent); box-shadow: 0 0 30px rgba(0, 255, 136, .5); }
@@ -743,12 +687,6 @@ body > * { position: relative; z-index: 1; }
   .arrow { width: 170px; height: 170px; font-size: 66px; }
   .target-ball { width: 30px; height: 30px; }
   .result-container { max-width: 720px; }
-}
-
-@media (max-width: 700px) {
-  .stage-calc { flex-direction: column; height: auto; }
-  .calc-col + .calc-col { border-left: 0; border-top: 1px solid var(--border-subtle); }
-  .stage-calc .reaction-circle { width: 180px; height: 180px; }
 }
 
 @media (max-width: 600px) {
@@ -1141,4 +1079,59 @@ body > * { position: relative; z-index: 1; }
 @media (max-width: 600px) {
   .req-prompt { padding: 20px 28px; }
   .req-prompt .req-text { font-size: 30px; letter-spacing: 2px; }
+}
+
+/* =============================================================
+ * 序列反应测试（sequence）：按 1 → 6 顺序依次点灭数字圆
+ * 数字圆属被测部件：禁止过渡 / 动画，熄灭与错点反馈均瞬时切换
+ * ============================================================= */
+.stage.stage-seq {
+  max-width: none;
+  height: clamp(380px, 54vh, 540px);
+}
+.seq-item {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-family: var(--font-main);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: #eaf1fb;
+  background: rgba(255, 255, 255, .08);
+  border: 3px solid rgba(255, 255, 255, .3);
+  box-shadow: none;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: none !important;
+  animation: none !important;
+}
+/* 已点灭：熄灭并退居背景，不再响应点击 */
+.seq-item.is-out {
+  color: rgba(234, 241, 251, .13);
+  background: rgba(255, 255, 255, .02);
+  border-color: rgba(255, 255, 255, .07);
+  box-shadow: none;
+  cursor: default;
+  pointer-events: none;
+}
+/* 顺序错误：短促红色提示（立即生效，240ms 后移除，不影响计时） */
+.seq-item.is-wrong {
+  color: #ffe3e3;
+  background: rgba(255, 107, 107, .26);
+  border-color: var(--color-error);
+  box-shadow: none;
+}
+
+@media (max-width: 1024px) {
+  .stage.stage-seq { height: clamp(340px, 50vh, 460px); }
+}
+@media (max-width: 600px) {
+  .stage.stage-seq { height: clamp(320px, 52vh, 440px); padding: 16px 12px; }
 }
